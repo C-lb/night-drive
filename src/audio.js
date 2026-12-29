@@ -12,12 +12,13 @@
 import { makeRng } from './drive/rng.js';
 import { createMixer, createRelay } from './game/soundMix.js';
 
-const LEVELS = { engine: 0.042, low: 0.075, high: 0.03, tick: 0.035, chime: 0.05, thud: 0.16 };
+const LEVELS = { engine: 0.036, low: 0.075, high: 0.03, tick: 0.07, chime: 0.05, thud: 0.16 };
 const GLIDE = 0.05;  // seconds a level takes to get most of the way to a new value
 const FADE = 0.09, FADED = 700; // seconds; ms after which it is silent
 
 // How strong each multiple of half the crank's speed is. The 4th is the cylinders firing.
-const HARMONICS = { 2: 0.2, 3: 0.06, 4: 0.7, 5: 0.06, 6: 0.2, 8: 0.36, 10: 0.1, 12: 0.16, 16: 0.08 };
+// The high ones are what a laptop's speakers can play of it when it stands.
+const HARMONICS = { 2: 0.2, 3: 0.06, 4: 0.7, 5: 0.06, 6: 0.2, 8: 0.36, 10: 0.1, 12: 0.2, 16: 0.2, 18: 0.07, 20: 0.16, 24: 0.14, 28: 0.08 };
 
 // Builds the sound in any audio context, so that it can be rendered and measured as well
 // as heard. Every function takes the time to do it at.
@@ -45,8 +46,9 @@ export function createSoundGraph(context) {
     node.start();
   };
 
-  const engine = gainOf(0, master), muffler = filter('lowpass', 300, 0.4, filter('highpass', 48, 0.6, engine));
-  const sizes = Array.from({ length: 17 }, (_, n) => HARMONICS[n] ?? 0), phases = sizes.map(() => rng() * 2 * Math.PI);
+  const engine = gainOf(0, master), body = filter('peaking', 150, 0.8, filter('highpass', 48, 0.6, engine)), muffler = filter('lowpass', 300, 0.4, body);
+  body.gain.value = 5;
+  const sizes = Array.from({ length: 29 }, (_, n) => HARMONICS[n] ?? 0), phases = sizes.map(() => rng() * 2 * Math.PI);
   const wave = new PeriodicWave(context, { real: sizes.map((s, n) => s * Math.cos(phases[n])), imag: sizes.map((s, n) => s * Math.sin(phases[n])) });
   const pistons = [[0, 0.7], [8, 0.3]].map(([detune, level]) => {
     const node = new OscillatorNode(context, { type: 'custom', periodicWave: wave, frequency: 7, detune });
@@ -59,7 +61,8 @@ export function createSoundGraph(context) {
   const low = gainOf(0, master), high = gainOf(0, master);
   const rumble = gainOf(0.85, low), spray = gainOf(0.8, high);
   air.connect(filter('lowpass', 210, 0.4, rumble));
-  hiss.connect(filter('highpass', 1500, 0.4, filter('lowpass', 5200, 0.4, spray)));
+  // Rolled off twice, as much hiss from 2 kHz up is tiring.
+  hiss.connect(filter('highpass', 700, 0.4, filter('lowpass', 1700, 0.5, filter('lowpass', 2600, 0.5, spray))));
   sway(0.17, 0.12, rumble.gain);
   sway(0.11, 0.16, spray.gain);
 
