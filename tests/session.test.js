@@ -111,7 +111,11 @@ describe('hitting things', () => {
     run(8);
     expect(session.counts.fsdHits).toBe(1);
     run(5);
-    expect(session.counts.stuck).toBeGreaterThan(0);
+    expect(session.counts.puts).toBeGreaterThan(0);
+    const from = session.counts.metres;
+    run(20);
+    expect(session.counts).toMatchObject({ fsdHits: 1, puts: 1 });
+    expect(session.counts.metres - from).toBeGreaterThan(40);
     expect(session.fsd).toBe(true);
   });
   it('stops at another car', () => {

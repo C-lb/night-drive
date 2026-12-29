@@ -1,6 +1,7 @@
 // What the car can run into. Everything solid is a convex shape seen from above:
 //
 //   solid   {x, z, reach, points: [[x, z], ...]}   reach: how far its corners are from x, z
+//           and `was`, the same a step ago, if it has moved
 //
 // Points go round it either way. Nothing here knows how high a thing is.
 
@@ -47,7 +48,8 @@ const NUDGE = 0.04;    // metres it may be pushed aside in one step
 const SIDEWAYS = 0.35; // how much of the push may be along the car
 
 // What came of moving from `old` to `now`: null, {hit: true}, or {x, z}, a push aside.
-// Only what gets closer counts, so a car that already touches something can drive off.
+// Only what gets closer counts, so a car that already touches something can drive off. It
+// makes no difference which of the two moved, but nobody slides along what moves.
 export function meet(old, now, solids) {
   const box = carBox(now);
   let push = null, was = null;
@@ -55,9 +57,9 @@ export function meet(old, now, solids) {
     const touch = overlap(box, solid);
     if (!touch) continue;
     was ??= carBox(old);
-    if (touch.depth <= (overlap(was, solid)?.depth ?? 0) + 1e-6) continue;
+    if (touch.depth <= (overlap(was, solid.was ?? solid)?.depth ?? 0) + 1e-6) continue;
     const along = Math.abs(touch.x * Math.sin(now.heading) + touch.z * Math.cos(now.heading));
-    if (push || Math.abs(now.speed) > SCRAPE || touch.depth > NUDGE || along > SIDEWAYS) return { hit: true };
+    if (push || solid.was || Math.abs(now.speed) > SCRAPE || touch.depth > NUDGE || along > SIDEWAYS) return { hit: true };
     push = { x: touch.x * (touch.depth + 1e-4), z: touch.z * (touch.depth + 1e-4) };
   }
   if (push && solids.some(s => overlap(carBox({ ...now, x: now.x + push.x, z: now.z + push.z }), s)?.depth > 1e-3)) return { hit: true };

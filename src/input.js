@@ -32,6 +32,7 @@ const pressable = target => Boolean(target?.closest?.('button, a[href], summary'
 export function createInput(window) {
   const held = new Set(), listeners = new Map(), any = [];
   let steer = 0, driving = false;
+  const presses = { brake: 0, steer: 0 }; // so far, while driving
 
   const fire = (name, value) => listeners.get(name)?.(value);
   function clear() { held.clear(); steer = 0; }
@@ -43,6 +44,7 @@ export function createInput(window) {
     if (DRIVE[code]) {
       if (code.startsWith('Arrow') && radio(target)) return;
       if (driving) event.preventDefault(); // or the arrows would scroll
+      if (driving && !held.has(code)) { if (DRIVE[code] === 'down') presses.brake++; else if (DRIVE[code] !== 'up') presses.steer++; }
       held.add(code);
       return;
     }
@@ -68,12 +70,16 @@ export function createInput(window) {
     onAction(name, fn) { listeners.set(name, fn); },
     onAny(fn) { any.push(fn); },
     setDriving(on) { driving = on; steer = 0; },
-    // {throttle, brake, steer} for the next dt seconds. The wheel turns a little each time.
+    // {throttle, brake, steer} for the next dt seconds. The wheel turns a little each time,
+    // so there is also `turning`, which way the keys say now: -1, 0 or 1. `presses` counts how
+    // often a key to brake or to steer went down, for one that is let go of again at once.
     read(dt) {
-      if (!driving) return { throttle: 0, brake: 0, steer: 0 };
+      const counted = { ...presses };
+      if (!driving) return { throttle: 0, brake: 0, steer: 0, turning: 0, presses: counted };
       const down = name => ([...held].some(code => DRIVE[code] === name) ? 1 : 0);
-      steer = easeSteering(steer, down('right') - down('left'), dt);
-      return { throttle: down('up'), brake: down('down'), steer };
+      const turning = down('right') - down('left');
+      steer = easeSteering(steer, turning, dt);
+      return { throttle: down('up'), brake: down('down'), steer, turning, presses: counted };
     },
     dispose() {
       window.removeEventListener('keydown', onKeyDown);

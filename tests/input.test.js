@@ -24,7 +24,15 @@ describe('driving keys', () => {
     down(s); expect(hold(0.1)).toMatchObject({ throttle: 0, brake: 1 }); up(s);
     down(a); expect(hold(1).steer).toBe(-1); up(a);
     down(d); expect(hold(1).steer).toBe(1); up(d);
-    expect(hold(1)).toEqual({ throttle: 0, brake: 0, steer: 0 });
+    expect(hold(1)).toMatchObject({ throttle: 0, brake: 0, steer: 0 });
+  });
+  it('says which way the keys are at once, and counts presses of the brake and the wheel', () => {
+    down('KeyD'); down('KeyD', { repeat: true }); down('KeyW');
+    expect(input.read(DT)).toMatchObject({ turning: 1, presses: { brake: 0, steer: 1 } });
+    up('KeyD'); down('KeyS'); up('KeyS');
+    const { turning, steer, presses } = input.read(0);
+    expect([turning, presses]).toEqual([0, { brake: 1, steer: 1 }]);
+    expect(steer).toBeGreaterThan(0); // the wheel takes a moment
   });
   it('turns the wheel gradually', () => {
     down('KeyD');
@@ -34,7 +42,7 @@ describe('driving keys', () => {
   it('lets go of everything when the window loses the focus or the tab is hidden', () => {
     down('KeyW'); down('KeyA'); hold(0.5);
     window.dispatchEvent(new Event('blur'));
-    expect(input.read(DT)).toEqual({ throttle: 0, brake: 0, steer: 0 });
+    expect(input.read(DT)).toMatchObject({ throttle: 0, brake: 0, steer: 0 });
     down('KeyW');
     window.document.hidden = true;
     window.document.dispatchEvent(new Event('visibilitychange'));

@@ -144,6 +144,13 @@ export function createCar(heightAt = () => 0) {
     standOnGround();
   }
 
+  // Becomes just like another car, down to its springs, to try out what that would do.
+  const inside = () => ({ force, steerRate, dive, diveRate, lean, leanRate, backing, rested });
+  function follow(other) {
+    Object.assign(state, other.state);
+    ({ force, steerRate, dive, diveRate, lean, leanRate, backing, rested } = other.inside());
+  }
+
   reset({ x: 0, z: 0, heading: 0 });
-  return { state, step, reset };
+  return { state, step, reset, inside, follow };
 }
