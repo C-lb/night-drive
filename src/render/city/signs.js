@@ -7,6 +7,7 @@
 import { KIND } from './content.js';
 import { diceFor } from './dice.js';
 import { takenOverhead } from './overhead.js';
+import { aspectOf } from './signBoards.js';
 import { RAISED } from './streets.js';
 
 const STEEL = 0x3c3e40;
@@ -115,17 +116,17 @@ function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked) {
   const farthest = inset + halfRoad * 0.94;
   for (let n = 0, count = whole(mood.signs.blades) * (to - from > 15 ? 2 : 1); n < count; n++) {
     const tall = chance(0.5), board = pick(tall ? ups : acrosses);
-    const letters = [...board.text].length + (board.icon ? 1 : 0);
+    const aspect = aspectOf(board);
     let w, h;
-    if (tall) { w = 1.05 + rng() * 0.75; h = Math.min(top - 6, w * Math.max(1.5, letters * 1.02)); } else {
-      w = (2.2 + rng() * 4.2) * mood.signs.reach + 0.8; h = w * (0.62 - Math.min(0.3, letters * 0.035));
+    if (tall) { w = 1.05 + rng() * 0.75; h = w / aspect; if (h > top - 6) { h = top - 6; w = h * aspect; } } else {
+      w = (2.2 + rng() * 4.2) * mood.signs.reach + 0.8; h = w / aspect; if (h > 3.6) { h = 3.6; w = h * aspect; }
     }
     if (h < 1) continue;
     for (let attempt = 0; attempt < 4; attempt++) {
       const s = from + 0.6 + rng() * (to - from - 1.2), gap = site.over + 0.35 + rng() * 0.5;
       const near = gap, far = near + w, overRoad = far > inset;
       const low = (overRoad ? signs.clearance : signs.overPavement + RAISED + (tall ? 0.9 : 1.6)), y = low + h / 2 + rng() * rng() * Math.max(0, top - low - h);
-      if (far > farthest || y + h / 2 > top + 1) { w = Math.max(1, Math.min(w, farthest - near - 0.05)); h = Math.min(h, tall ? h : w * 0.5); continue; }
+      if (far > farthest || y + h / 2 > top + 1) { w = Math.max(0.8, Math.min(w * 0.8, farthest - near - 0.05)); h = w / aspect; continue; }
       const here = { s, near, far, low: y - h / 2, high: y + h / 2 };
       // Seen from down the street, signs may overlap; they only must not touch.
       if (taken.some(o => Math.abs(o.s - s) < APART && o.near < far + 0.3 && near < o.far + 0.3 && o.low < here.high + 0.4 && here.low < o.high + 0.4)) continue;
@@ -156,8 +157,8 @@ function hang(content, frame, s, near, far, y, h, from) {
 function wallSigns(content, d, site, look, mood) {
   const { rng, chance, pick } = d, { frame, from, to, out, bottom, top } = site, w = to - from;
   if (w > 3 && chance(mood.signs.wall) && top - bottom > 5) {
-    const tall = !site.cut && chance(0.45), board = pick(boardsOf(look, tall ? 'up' : 'across')), letters = [...board.text].length;
-    const wide = tall ? 1.3 + rng() * 0.9 : Math.min(w * 0.86, 4 + rng() * 6), high = tall ? Math.min(top - bottom - 1.5, wide * Math.max(1.6, letters)) : Math.min(3.4, wide * 0.36);
+    const tall = !site.cut && chance(0.45), board = pick(boardsOf(look, tall ? 'up' : 'across')), aspect = aspectOf(board);
+    const high = Math.min(tall ? top - bottom - 1.5 : 3.2, (tall ? 1.3 + rng() * 0.9 : Math.min(w * 0.86, 4 + rng() * 6)) / aspect), wide = high * aspect;
     const s = tall ? (chance(0.5) ? from + wide / 2 + 0.3 : to - wide / 2 - 0.3) : (from + to) / 2, y = bottom + 0.7 + high / 2 + (chance(0.3) ? 3.2 : 0);
     if (y + high / 2 < top) {
       const reach = site.cages > 0 || site.units > 0.3 ? 1.05 : 0.45, dress = colours(d, look, mood.signs.neon + 0.15), [x, , z] = frame.at(s, out + reach);
@@ -169,7 +170,7 @@ function wallSigns(content, d, site, look, mood) {
     }
   }
   if (w > 7 && top < 45 && chance(mood.signs.roof)) {
-    const board = pick(boardsOf(look, 'across')), wide = Math.min(w * 0.85, 13), high = wide * 0.4, y = top + 1.4 + high / 2, dress = colours(d, look, 0.8);
+    const board = pick(boardsOf(look, 'across')), high = Math.min(5, Math.min(w * 0.85, 13) / aspectOf(board)), wide = high * aspectOf(board), y = top + 1.4 + high / 2, dress = colours(d, look, 0.8);
     const [x, , z] = frame.at((from + to) / 2, out - 0.8), sign = { x, y, z, w: wide, h: high, d: 0.3, yaw: frame.yaw };
     content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power * 1.15, flicker: flicker(d), over: false });
     shine(content, sign, dress);
