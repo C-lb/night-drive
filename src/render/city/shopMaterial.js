@@ -16,7 +16,11 @@ export function createShopMaterial(shading, interiors) {
     const size = flat(b.xy), kind = flat(b.z), state = flat(b.w), seed = flat(c.x), at = varying(vec2(local.x.add(0.5), local.y)).mul(size).toVar(); // metres from the bottom left
     const n = varying(vec3(yaw.sin(), 0, yaw.cos())), t = varying(right), p = positionWorld, view = normalize(p.sub(cameraPosition)).toVar(), far = p.sub(cameraPosition).length();
     const lit = lightOn(p, n).toVar(), grime = noiseAt(at.add(seed.mul(40)), 6).toVar();
-    const wall = tint.mul(grime.g.mul(0.24).add(noiseAt(at, 1.6).b.mul(0.2)).add(0.56)).mul(0.6).mul(step(0.05, fract(at.y.div(0.3))).mul(0.3).add(0.7));
+    const wall = tint.mul(grime.g.mul(0.24).add(noiseAt(at, 1.6).b.mul(0.2)).add(0.56)).mul(0.6).mul(step(0.05, fract(at.y.div(0.3))).mul(0.3).add(0.7)).toVar();
+    // Above tall fronts: piers with sunk panels between them, and a ledge along the top
+    const bays = max(floor(size.x.div(3.4).add(0.5)), 1), bay = size.x.div(bays), over = at.y.sub(4.3), rise = size.y.sub(4.3), aside = abs(fract(at.x.div(bay)).sub(0.5)).mul(bay), edge1 = bay.mul(0.5).sub(aside).sub(0.42), edge2 = min(over.sub(0.35), rise.sub(over).sub(0.6)), sunk = min(edge1, edge2);
+    const relief = mix(mix(1.25, 0.35, step(0, sunk).mul(falling(0.05, 0.16, sunk))), mix(0.8, 0.62, smoothstep(0, 0.9, rise.sub(over).sub(0.6))), step(0.16, sunk)).mul(mix(1, 0.5, falling(0.02, 0.07, abs(rise.sub(over).sub(0.4)))));
+    wall.mulAssign(mix(1, relief, step(0, over).mul(step(1.8, rise))));
     const colour = wall.mul(lit).toVar(), pier = min(at.x, size.x.sub(at.x)), opening = step(0.16, pier).mul(step(at.y, HIGH));
     const wide = size.x.sub(0.32), spot = at.sub(vec2(0.16, 0));
 
@@ -46,8 +50,11 @@ export function createShopMaterial(shading, interiors) {
     If(opening.greaterThan(0.5).and(abs(state.sub(1)).lessThan(0.5)), () => {
       const rib = fract(at.y.div(0.11)), shape = smoothstep(0, 0.35, rib).mul(falling(0.6, 1, rib)).mul(0.6).add(0.4), fade = saturate(far.div(40));
       const metal = mix(vec3(0.3, 0.32, 0.33), mix(lin(0x5f7f74), lin(0x8a7a64), hash1(seed.mul(5))), step(0.5, hash1(seed.mul(9)))).mul(mix(shape, float(0.7), fade)).mul(grime.a.mul(0.6).add(0.5));
-      const paper = step(0.8, hash2(floor(spot.div(vec2(0.42, 0.6))).add(seed.mul(17)))).mul(step(abs(spot.y.sub(1.5)), 0.6)); // stuck-on bills
-      colour.assign(mix(metal, vec3(0.45, 0.4, 0.33).mul(hash2(floor(spot.div(0.1))).mul(0.5).add(0.5)), paper.mul(0.8)).mul(lit).add(seenAlong(p, reflect(view, n)).mul(0.05)));
+      // Stuck-on bills: a heading and lines of print
+      const sheet = spot.div(vec2(0.46, 0.64)), which = floor(sheet), on = fract(sheet), luck = hash2(which.add(seed.mul(17))), paper = step(0.8, luck).mul(step(abs(spot.y.sub(1.5)), 0.6)).mul(step(abs(on.x.sub(0.5)), 0.42)).mul(step(abs(on.y.sub(0.5)), 0.44));
+      const line = floor(on.y.mul(16)), print = step(0.45, fract(on.y.mul(16))).mul(step(0.14, on.x)).mul(step(on.x, hash2(vec2(line, luck.mul(91))).mul(0.4).add(0.45))).mul(step(on.y, 0.66)), heading = step(0.72, on.y).mul(step(on.y, 0.86)).mul(step(abs(on.x.sub(0.5)), 0.33));
+      const printed = mix(vec3(0.42, 0.38, 0.31), mix(vec3(0.3, 0.04, 0.03), vec3(0.05, 0.06, 0.1), step(0.9, luck)), max(print.mul(0.6), heading).mul(falling(8, 30, far)));
+      colour.assign(mix(metal, printed, paper.mul(0.85)).mul(lit).add(seenAlong(p, reflect(view, n)).mul(0.05)));
     });
     If(opening.greaterThan(0.5).and(state.greaterThan(1.5)), () => {
       // Steps going up behind a gate, under one cold tube

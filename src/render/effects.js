@@ -5,7 +5,7 @@
 // reflection, against 1 in the scene itself; taps are looks at the reflection per pixel.
 export const PRESETS = {
   low: { maxPixelRatio: 1, mirrorScale: 0.35, mirrorShare: 0.25, sceneShare: 0.7, taps: 4, inscatter: 1, bloomLevels: 4 },
-  medium: { maxPixelRatio: 1.5, mirrorScale: 0.5, mirrorShare: 0.4, sceneShare: 1, taps: 6, inscatter: 1, bloomLevels: 5 },
+  medium: { maxPixelRatio: 1.25, mirrorScale: 0.5, mirrorShare: 0.4, sceneShare: 1, taps: 6, inscatter: 1, bloomLevels: 5 },
   high: { maxPixelRatio: 2, mirrorScale: 0.7, mirrorShare: 0.7, sceneShare: 1.3, taps: 10, inscatter: 1, bloomLevels: 6 },
 };
 

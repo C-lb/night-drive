@@ -135,7 +135,7 @@ export function* paintFacades() {
     ink.fillRect(0, 0, SIZE, SIZE);
     glass.ink.fillStyle = '#000';
     glass.ink.fillRect(0, 0, SIZE, SIZE);
-    speckle(ink, rng, 0, 0, SIZE, SIZE, 9000, 5, [grey(180, 0.25), grey(225, 0.25), grey(150, 0.18), 'rgba(110,96,74,.14)']);
+    speckle(ink, rng, 0, 0, SIZE, SIZE, 26000, 1.8, [grey(180, 0.22), grey(225, 0.22), grey(150, 0.16), 'rgba(110,96,74,.14)']);
     if (['flats', 'bayWindow', 'ribbon', 'grid'].includes(name)) { // small tiles
       ink.fillStyle = grey(140, 0.3);
       for (let n = 0; n < SIZE; n += 10.6666) { ink.fillRect(0, n, SIZE, 1.2); ink.fillRect(n, 0, 1.2, SIZE); }
