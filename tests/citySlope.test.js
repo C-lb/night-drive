@@ -16,7 +16,7 @@ const twins = boxes => {
 const level = () => 0, STEEP = 0.17;
 // A made-up hillside: up to 17 in 100, and not the same slope anywhere
 const hill = (x, z) => 0.07 * x - 0.05 * z + 3.2 * Math.sin(x / 80) * Math.cos(z / 95);
-const spots = [[-4, 1], [0, 0], [-2, 3], [1, -4], [3, -3], [-1, -5], [5, 2], [-6, 2], [-3, 5]];
+const spots = [[-4, 1], [0, 0], [-2, 3], [1, -4], [3, -3], [-1, -5], [5, 2], [-6, 2], [-3, 5], [6, -1], [6, -4]];
 const pairs = spots.map(([i, j]) => {
   const { x, z } = plan.junction(i, j);
   const sloped = wholePiece(plan, i, j, look, hill);
@@ -27,7 +27,7 @@ const least = b => Math.max(b.sx, b.sz) / 2 * STEEP;
 describe('placing on a slope', () => {
   it('covers streets with a railway, bridges and every district', () => {
     expect(new Set(pairs.map(p => p.flat.bounds.district)).size).toBe(4);
-    expect(pairs.some(p => hasRailway(plan, p.i, p.j, look))).toBe(true);
+    expect(pairs.filter(p => hasRailway(plan, p.i, p.j, look) && p.h(0, 60) > 10).length).toBeGreaterThan(0); // uphill, where a deck left at 0 would be buried
   });
   it('changes nothing in a flat city', () => {
     const { ground: a, boxes: p, ...one } = wholePiece(plan, 0, 0, look), { ground: b, boxes: q, ...two } = pairs[1].flat;
@@ -105,15 +105,24 @@ describe('placing on a slope', () => {
   it('keeps headroom over the road', () => {
     for (const { i, j, sloped, h } of pairs) {
       const faults = [], x = plan.streetX(i), z = plan.streetZ(j), wide = s => s.median + s.lanes * s.laneWidth;
-      const over = (px, pz) => Math.abs(px) < wide(x) || Math.abs(pz) < wide(z);
-      const things = [...sloped.boxes, ...sloped.signs.map(s => ({ ...s, sx: s.w, sy: s.h, sz: s.d, pitch: 0 }))];
+      const over = (px, pz, hung) => Math.abs(px) < (hung ? x.halfWidth : wide(x)) || Math.abs(pz) < (hung ? z.halfWidth : wide(z)); // signs hang over parked cars too
+      const things = [...sloped.boxes, ...sloped.signs.map(s => ({ ...s, sx: s.w, sy: s.h, sz: s.d, pitch: 0, hung: s.over }))];
       for (const b of things) for (const a of [-0.5, 0, 0.5]) for (const c of [-0.5, 0, 0.5]) {
         const u = a * b.sx, v = c * b.sz * Math.cos(b.pitch), px = b.x + Math.cos(b.yaw) * u + Math.sin(b.yaw) * v, pz = b.z - Math.sin(b.yaw) * u + Math.cos(b.yaw) * v;
-        if (!over(px, pz) || b.colour === RAIL || b.y + b.sy / 2 < h(px, pz) + 1.3) continue; // fences stand between the lanes
+        if (!over(px, pz, b.hung) || b.colour === RAIL || Math.abs(b.y + b.sy / 2 - 0.5 - h(px, pz)) < 0.8) continue; // fences stand between the lanes
         const room = b.y - b.sy / 2 - c * b.sz * Math.sin(b.pitch) - h(px, pz);
-        if (room < 5.3) faults.push({ i, j, room, over: h(px, pz), ...b });
+        if (room < (b.hung && !b.round ? look.signs.clearance - 0.05 : 5.3)) faults.push({ i, j, room, over: h(px, pz), ...b });
       }
       expect(faults.length, JSON.stringify(faults.slice(0, 3))).toBe(0);
+    }
+  });
+  it('hangs signs clear of a road that is higher than the shops', () => {
+    const { x, z } = plan.junction(0, 0), end = plan.junction(1, 1), ridge = (a, b) => -0.4 * Math.min(Math.abs(a - x), Math.abs(b - z), Math.abs(end.x - a), Math.abs(end.z - b));
+    const hung = wholePiece(plan, 0, 0, look, ridge).signs.filter(s => s.over && !s.round);
+    expect(hung.length).toBeGreaterThan(20);
+    for (const s of hung) for (const a of [-0.5, 0, 0.5]) {
+      const px = s.x + Math.cos(s.yaw) * a * s.w, pz = s.z - Math.sin(s.yaw) * a * s.w;
+      expect(s.y - s.h / 2 - ridge(x + px, z + pz)).toBeGreaterThan(look.signs.clearance - 0.05);
     }
   });
   it('gives lights their height above the ground they shine on', () => {
