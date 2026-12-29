@@ -19,18 +19,17 @@ export const FASCIA = { low: 3.05, height: 0.95 };
 export function* buildSigns(plan, i, j, look, content, sites, halfRoads, insets) {
   const mood = look.districts[plan.block(i, j).district], taken = { '+z': [], '-z': [], '+x': [], '-x': [] };
   const blocked = takenOverhead(plan, i, j, look, content.heightAt);
-  const { boards, shops, drawings } = look.signs, numbered = shape => boards.flatMap((b, n) => (b.shape === shape ? [n] : []));
-  const words = createWordings(plan, i, j, { up: numbered('up'), across: numbered('across'), shop: shops.map((_, n) => n) });
+  const { boards, shops, drawings } = look.signs, numbered = shape => boards.flatMap(({ shape: s, text }, n) => (s === shape ? [{ n, text }] : []));
+  const wordings = createWordings(plan, i, j, [{ name: 'shop', corners: true, boards: shops.map(({ text }, n) => ({ n, text })) }, { name: 'across', corners: true, boards: numbered('across') }, { name: 'up', boards: numbered('up') }]);
+  const words = (name, site, x, z) => (site.cut ? wordings.corner(name, site.sides) : wordings.along(name, site.side, x, z));
   // A board for a place: {board, aspect}, with a drawing on it if all the words are taken
   const boardFor = ({ pick, chance }, shape, site, [x, , z]) => {
-    const n = words(shape, site.street, x, z);
+    const n = words(shape, site, x, z);
     if (n === null && chance(0.6)) return null;
     return n === null ? { board: `drawing/${pick(drawings)}`, aspect: 1 } : { board: n, aspect: aspectOf(boards[n]) };
   };
   for (const [n, site] of sites.entries()) {
     const d = diceFor(plan, `signs/${i}/${j}/${n}`);
-    // A cut corner takes its words from the street its first side is on.
-    site.street = site.side ?? sites[n - 1].side;
     content.lifted(site.lift ?? 0, () => {
       if (site.lobby) lobby(content, d, site);
       else shopFronts(content, d, site, look, mood, words);
@@ -81,7 +80,7 @@ function shopFronts(content, d, site, look, mood, words) {
   if (covered) canopy(content, d, site);
   for (let n = 0; n < units; n++) {
     const s = from + (n + 0.5) * wide, [x, , z] = frame.at(s, out), isDoor = n === door;
-    const shop = isDoor ? null : words('shop', site.street, x, z, 2), open = shop !== null && chance(mood.open), { kind } = look.signs.shops[shop ?? 0];
+    const shop = isDoor ? null : words('shop', site, x, z), open = shop !== null && chance(mood.open), { kind } = look.signs.shops[shop ?? 0];
     content.shops.push({
       x, y: RAISED, z, w: wide, h: ground, yaw: frame.yaw, kind, state: isDoor ? 'door' : open ? 'open' : 'shut', seed: rng(), tint: pick(look.shopTints),
     });

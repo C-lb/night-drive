@@ -102,7 +102,7 @@ function build(plan, look, content, plot, name, district) {
     // Three fronts: along this side, across the cut, and along the next side.
     const [ax, , az] = frame.at(s1 - cut, 0), [bx, , bz] = turn.at(cut, 0), across = Math.hypot(bx - ax, bz - az);
     const chamfer = createFrame(ax, az, frame.yaw + Math.PI / 4, across);
-    fronts.push({ frame, from: s0, to: s1 - cut, side: plot.side, corner: true }, { frame: chamfer, from: 0, to: across, cut: true, corner: true }, { frame: turn, from: cut, to: depth, side: plot.turnSide, corner: true });
+    fronts.push({ frame, from: s0, to: s1 - cut, side: plot.side, corner: true }, { frame: chamfer, from: 0, to: across, cut: true, sides: [plot.side, plot.turnSide], corner: true }, { frame: turn, from: cut, to: depth, side: plot.turnSide, corner: true });
     const trim = setback * Math.tan(Math.PI / 8); // drawn in, each front is that much shorter
     for (const f of fronts) {
       mainWall(f.frame, f.from, f.to, 0, ground, lower);
@@ -141,7 +141,7 @@ function build(plan, look, content, plot, name, district) {
     if (!front.cut) dress(content, d, span);
     if (podium && kind.edgeLight && chance(kind.edgeLight)) edgeLights(content, d, front.frame, front.from + setback, front.to - setback, -setback, base + lower, base + upTo, look);
     sites.push({
-      ...span, district, side: front.side, cut: !!front.cut, height: base + upTo, over, canopy: 0, type, lobby: !!kind.lobby, canopyShare: kind.canopy,
+      ...span, district, side: front.side, sides: front.sides, cut: !!front.cut, height: base + upTo, over, canopy: 0, type, lobby: !!kind.lobby, canopyShare: kind.canopy,
     });
   }
   if (!corner && kind.scaffold && chance(kind.scaffold)) scaffold(content, d, frame, s0, s1, over, base, Math.min(lower, 26));

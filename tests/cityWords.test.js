@@ -5,37 +5,44 @@ import { lookOf } from '../src/render/city/looks/index.js';
 import { boardsOf } from '../src/render/city/signBoards.js';
 
 const look = lookOf('hongkong'), boards = boardsOf(look);
-const APART = 125; // metres before a wording may come again on one street, whichever side
+const APART = 125; // metres before the same words may come again on one street, whichever side
 
-// All signs with words, by the street they are seen from: {board, side, along, over}
+// All signs with words, by the street they are seen from: {text, side, along}. A sign on
+// a cut corner is seen from both of its streets.
 function alongStreets(plan, from, to) {
   const streets = new Map();
+  let missing = 0, corners = 0;
   for (let i = from; i <= to; i++) for (let j = from; j <= to; j++) {
-    const { signs, bounds: b } = wholePiece(plan, i, j, look), here = plan.junction(i, j);
+    const { signs, shops, bounds: b } = wholePiece(plan, i, j, look), here = plan.junction(i, j);
+    missing += shops.filter(s => s.state === 'open' || s.state === 'shut').length - signs.filter(s => boards[s.board]?.shape === 'shop').length + signs.filter(s => String(s.board).startsWith('drawing')).length;
     for (const s of signs) {
-      if (typeof s.board !== 'number' || !['up', 'across', 'shop'].includes(boards[s.board].shape) || !boards[s.board].text) continue;
+      if (typeof s.board !== 'number' || !['up', 'across', 'shop'].includes(boards[s.board].shape)) continue;
       const gaps = { '-x': s.x - b.x0, '+x': b.x1 - s.x, '-z': s.z - b.z0, '+z': b.z1 - s.z };
-      const [side] = Object.entries(gaps).sort((p, q) => p[1] - q[1])[0];
-      if (s.cut) continue; // a corner's signs are seen from both streets
-      const alongZ = side[1] === 'x', key = `${side[1]}${alongZ ? i + (side === '+x') : j + (side === '+z')}`;
-      if (!streets.has(key)) streets.set(key, []);
-      streets.get(key).push({ board: s.board, side, along: alongZ ? here.z + s.z : here.x + s.x });
+      const sides = Object.entries(gaps).sort((p, q) => p[1] - q[1]).map(([side]) => side).slice(0, s.cut ? 2 : 1);
+      if (s.cut) { corners++; expect(new Set(sides.map(side => side[1])).size).toBe(2); }
+      for (const side of sides) {
+        const alongZ = side[1] === 'x', key = `${side[1]}${alongZ ? i + (side === '+x') : j + (side === '+z')}`;
+        if (!streets.has(key)) streets.set(key, []);
+        streets.get(key).push({ sign: s, text: boards[s.board].text, side, along: alongZ ? here.z + s.z : here.x + s.x });
+      }
     }
   }
-  return streets;
+  return { streets, missing, corners };
 }
 
-describe.each([1, 4])('the words on signs, seed %i', seed => {
-  const streets = alongStreets(createCityPlan(seed, 'hongkong'), -3, 3);
-  it('do not come again nearby or across the street', () => {
+describe.each([1, 4, 9, 23, 5, 6])('the words on signs, seed %i', seed => {
+  const { streets, missing, corners } = alongStreets(createCityPlan(seed, 'hongkong'), -4, 4);
+  it('do not come again nearby, on hanging signs, shops or corners, on either side', () => {
     const faults = [];
     let signs = 0;
     for (const [street, list] of streets) {
       signs += list.length;
-      list.forEach((a, n) => list.slice(n + 1).forEach(b => { if (a.board === b.board && Math.abs(a.along - b.along) < APART) faults.push(`${street} ${boards[a.board].text} ${a.side}${Math.round(a.along)} ${b.side}${Math.round(b.along)}`); }));
+      list.forEach((a, n) => list.slice(n + 1).forEach(b => { if (a.text === b.text && a.sign !== b.sign && Math.abs(a.along - b.along) < APART) faults.push(`${street} ${a.text} ${a.side}${Math.round(a.along)} ${b.side}${Math.round(b.along)}`); }));
     }
-    expect(signs).toBeGreaterThan(1500);
+    expect(signs).toBeGreaterThan(3000);
+    expect(corners).toBeGreaterThan(200);
     expect(faults.length, faults.slice(0, 4).join('; ')).toBe(0);
+    expect(missing / signs, 'places left without words').toBeLessThan(0.14);
   });
 });
 
