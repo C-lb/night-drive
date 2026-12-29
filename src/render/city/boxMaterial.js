@@ -22,7 +22,7 @@ export function createBoxMaterial(shading) {
     const round = is(KIND.round).or(is(KIND.bamboo)), long = select(size.y.greaterThan(max(size.x, size.z)), vec3(0, 1, 0), select(size.x.greaterThan(size.z), vec3(1, 0, 0), vec3(0, 0, 1)));
     const bent = inside.div(size).mul(long.oneMinus());
     const n = turn(select(round, normalize(bent.add(vec3(0.0001))), side), yaw, pitch).toVar(), lit = lightOn(p, n).toVar();
-    const dirt = noiseAt(at.add(seed.mul(30)), 3).toVar(), colour = tint.mul(dirt.g.mul(0.5).add(0.62)).toVar(), glow = vec3(0).toVar(), shine = float(0.05).toVar();
+    const dirt = noiseAt(at.add(seed.mul(30)), 3).toVar(), colour = tint.mul(dirt.g.mul(0.22).add(dirt.b.mul(0.2)).add(0.66)).toVar(), glow = vec3(0).toVar(), shine = float(0.05).toVar();
 
     If(is(KIND.unit), () => {
       // An air conditioner: slats, and a fan behind its grille
@@ -42,7 +42,7 @@ export function createBoxMaterial(shading) {
     If(is(KIND.edge), () => { glow.assign(tint.mul(3)); });
     If(is(KIND.lamp), () => { glow.assign(tint.mul(mix(7, 2.4, step(0, side.y)))); });
     If(is(KIND.canvas), () => { const stripe = step(0.5, fract(at.x.div(0.5))); colour.assign(mix(tint, vec3(0.6, 0.58, 0.52), stripe.mul(step(0.45, seed))).mul(dirt.r.mul(0.5).add(0.55))); lit.addAssign(shading.lightAt(p.sub(vec3(0, 1.5, 0))).mul(0.35)); });
-    If(is(KIND.concrete).or(is(KIND.roof)), () => { colour.mulAssign(dirt.a.mul(0.4).add(0.65)); });
+    If(is(KIND.concrete).or(is(KIND.roof)), () => { colour.mulAssign(dirt.a.mul(0.3).add(0.72).mul(noiseAt(at.add(seed.mul(17)), 9).r.mul(0.5).add(0.68))); });
     If(is(KIND.crate), () => { const slat = step(0.22, fract(at.y.div(0.11))), ends = step(abs(at.x), whole.x.mul(0.44)); colour.mulAssign(mix(1, 0.18, slat.oneMinus().mul(ends).mul(onY.oneMinus()))); });
     If(is(KIND.leaves), () => { const leaf = hash2(floor(at.div(0.07)).add(seed)); colour.assign(tint.mul(leaf.mul(1.3).add(0.15))); });
     If(is(KIND.cloth), () => { colour.mulAssign(at.x.mul(18).sin().mul(0.2).add(0.8)); lit.addAssign(shading.lightAt(p.sub(n.mul(2))).mul(0.4)); });

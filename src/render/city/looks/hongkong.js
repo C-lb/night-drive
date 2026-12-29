@@ -117,7 +117,7 @@ export const hongkong = {
 
   // The air. `glow` is the light of the town on it, low down and overhead.
   sky: {
-    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031,
+    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031, street: 0.38,
     skyline: 0.16, hills: { height: 0.13, colour: 0x0a0e15, lights: 0.4 },
     ambient: { up: 0x232c40, down: 0x1a1614 },
   },

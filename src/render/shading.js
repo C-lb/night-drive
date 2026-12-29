@@ -19,7 +19,7 @@ export const falling = (low, high, v) => smoothstep(low, high, v).oneMinus();
 export const hash1 = Fn(([a]) => fract(sin(a.mul(91.3458)).mul(4745.5453)));
 export const hash2 = Fn(([a]) => fract(sin(dot(a, vec2(12.9898, 78.233))).mul(4375.5453)));
 
-export function createShading({ look, light, noise }) {
+export function createShading({ look, light, noise, around }) {
   const { sky } = look;
   // One buffer for all of them, sent once a render and not for every object
   const shared = (...args) => uniform(...args).setGroup(renderGroup);
@@ -29,13 +29,14 @@ export function createShading({ look, light, noise }) {
     headAt: shared(new Vector3(0, -100, 0)), headTo: shared(new Vector3(0, 0, 1)), head: shared(1),
     tailAt: shared(new Vector3(0, -100, 0)), brake: shared(0), carAt: shared(new Vector3(0, -100, 0)), carTo: shared(new Vector2(0, 1)),
     haze: shared(sky.haze), wet: shared(1), inscatter: shared(1), taps: shared(6, 'int'),
+    street: shared(sky.street ?? 0.5), ambient: shared(1), // how strong the streets' light and the sky's are
   };
 
   const grain = interleavedGradientNoise(screenCoordinate.xy.add(u.frame.mul(5.588238)));
   const noiseAt = (at, period) => texture(noise, at.div(period));
 
   const cells = texture3D(light), inGrid = p => vec3(p.x.div(PERIOD), p.y.div(CELL_UP * UP), p.z.div(PERIOD));
-  const lightAt = p => cells.sample(inGrid(p)).level(0).rgb;
+  const lightAt = p => cells.sample(inGrid(p)).level(0).rgb.mul(u.street);
 
   const airColour = Fn(([dir]) => mix(lin(sky.low), lin(sky.high), pow(saturate(dir.y.mul(1.5)), 0.55)));
 
@@ -55,7 +56,7 @@ export function createShading({ look, light, noise }) {
   // What reaches a surface at p that faces n
   const lightOn = Fn(([p, n]) => {
     const fromSky = mix(lin(sky.ambient.down), lin(sky.ambient.up), n.y.mul(0.5).add(0.5));
-    return lightAt(p.add(n.mul(1.7))).add(fromSky).add(beam(p, n)).add(brakeGlow(p, n));
+    return lightAt(p.add(n.mul(1.7))).add(fromSky.mul(u.ambient)).add(beam(p, n)).add(brakeGlow(p, n));
   });
 
   // What a shiny surface at p sees along dir: lights near it and further on, and the sky
@@ -63,6 +64,9 @@ export function createShading({ look, light, noise }) {
     const near = lightAt(p.add(dir.mul(5))), mid = lightAt(p.add(dir.mul(13))), far = lightAt(p.add(dir.mul(28)));
     return near.mul(0.32).add(mid.mul(0.3)).add(far.mul(0.22)).add(airColour(dir).mul(smoothstep(-0.1, 0.4, dir.y)).mul(0.6));
   });
+
+  // The same for things close to the car, which see real reflections
+  const seenByCar = Fn(([p, dir, blur]) => mix(around.seen(p, dir, blur), seenAlong(p, dir), smoothstep(16, 34, p.sub(u.carAt).length())));
 
   // The air between p and the eye, with the light of the streets caught in it
   const throughAir = Fn(([colour, p, share]) => {
@@ -100,7 +104,7 @@ export function createShading({ look, light, noise }) {
     return now.xy.div(now.w).sub(then.xy.div(then.w)).mul(vec2(0.5, -0.5));
   };
 
-  return { u, look, grain, noiseAt, lightAt, lightOn, seenAlong, airColour, throughAir, beam, appear, material, motion: motionOf(positionWorld) };
+  return { u, look, grain, noiseAt, lightAt, lightOn, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, motion: motionOf(positionWorld) };
 }
 
 // Turns [x, y, z] about X by pitch and then about Y by yaw, as in city/content.js

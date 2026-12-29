@@ -2,12 +2,12 @@
 // from one list per shape.
 
 import { DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry } from 'three/webgpu';
-import { Fn, If, abs, attribute, cameraPosition, float, mix, normalize, positionWorld, reflect, saturate, step, varying, vec2, vec3 } from 'three/tsl';
+import { Fn, If, abs, attribute, cameraPosition, float, mix, normalize, positionWorld, reflect, saturate, select, smoothstep, step, varying, vec2, vec3 } from 'three/tsl';
 import { both, box, geometryOf, grid, plane, turned } from '../carShapes.js';
 import { CARS } from './furniture.js';
 import { falling, flat, lin, toLinear, turn } from '../shading.js';
 
-const PART = { paint: 0, glass: 1, dark: 2, front: 3, back: 4, tyre: 5, sign: 6 };
+const PART = { paint: 0, glass: 1, dark: 2, front: 3, back: 4, tyre: 5, sign: 6, rim: 7, plate: 8 };
 // Seen from the side, as [height, length from the middle]: the outline of the body and
 // of the cabin, as shares of the length.
 const SHAPES = {
@@ -30,7 +30,7 @@ function shapeOf(kind) {
     return [[W - 0.09 - tuck, 0.24, z], [W - 0.01 - tuck, 0.42, z], [W - tuck, 0.62, z], [W - 0.03 - tuck, h - 0.08, z], [W - 0.1 - tuck, h, z], [W * 0.5, h + 0.03, z], [0, h + 0.035, z]];
   };
   const zs = [-1, -0.985, -0.93, -0.8, -0.4, 0, 0.4, 0.8, 0.93, 0.985, 1].map(t => t * L), rows = zs.map(profile);
-  const cap = (row, front) => grid(front ? [row.map(p => [0, p[1], p[2]]), row].map(r => r) : [row, row.map(p => [0, p[1], p[2]])]);
+  const cap = (row, front) => grid(front ? [row, row.map(p => [0, p[1], p[2]])] : [row.map(p => [0, p[1], p[2]]), row]);
   add(PART.paint, both(grid(rows)), both(cap(rows.at(-1), true)), both(cap(rows[0], false)));
   // The cabin: glass all round, with a painted roof and pillars
   const [b0, r0, r1, b1] = s.cabin.map(v => v * length), roofW = W * (s.roof > 1.8 ? 0.9 : 0.76), beltW = W - 0.07, y0 = s.body - 0.02, y1 = s.roof - 0.07;
@@ -42,7 +42,10 @@ function shapeOf(kind) {
   const pillars = kind === 'minibus' ? [-0.3, -0.12, 0.06, 0.24] : kind === 'van' ? [-0.26, 0.02] : [-0.08];
   add(PART.paint, bar(b0 + 0.05, r0 + 0.05), bar(b1 - 0.05, r1 - 0.05), ...pillars.map(v => bar(v * length, v * length)));
   if (kind === 'van') add(PART.paint, both(grid([[[beltW + 0.01, y0, b0 + 0.05], [roofW + 0.014, y1, r0 + 0.05]], [[beltW + 0.01, y0, -0.26 * length], [roofW + 0.014, y1, -0.26 * length]]])));
-  const wheel = z => both(turned(plane([W - 0.09, s.wheel, z], [0, 1, 0], [0, 0, 1]), [[s.wheel, -0.1], [s.wheel, 0.06], [s.wheel * 0.8, 0.085], [s.wheel * 0.62, 0.07], [0, 0.05]], 16));
+  const wheel = z => both(turned(plane([W - 0.09, s.wheel, z], [0, 1, 0], [0, 0, 1]), [[s.wheel, -0.1], [s.wheel, 0.06], [s.wheel * 0.86, 0.085], [s.wheel * 0.68, 0.08], [s.wheel * 0.66, 0.045]], 18));
+  const rim = z => both(turned(plane([W - 0.09, s.wheel, z], [0, 1, 0], [0, 0, 1]), [[s.wheel * 0.68, 0.062], [s.wheel * 0.5, 0.05], [s.wheel * 0.3, 0.066], [0, 0.07]], 18));
+  add(PART.rim, rim(L * 0.62), rim(-L * 0.6));
+  add(PART.plate, box(0.5, 0.11, 0.03, 0, s.body - 0.2, -L + 0.0), box(0.48, 0.1, 0.03, 0, 0.42, L + 0.045));
   add(PART.tyre, wheel(L * 0.62), wheel(-L * 0.6));
   add(PART.dark, box(W * 1.7, 0.16, 0.06, 0, 0.36, L + 0.01), box(W * 1.7, 0.16, 0.06, 0, 0.38, -L - 0.01), both(box(0.16, 0.13, 0.1, W + 0.07, s.body + 0.08, b1 - 0.25)), box(W * 0.8, 0.12, 0.03, 0, s.bonnet - 0.16, L + 0.005));
   add(PART.front, both(box(0.34, 0.14, 0.05, W - 0.29, s.bonnet - 0.15, L - 0.01)));
@@ -59,16 +62,18 @@ function shapeOf(kind) {
 }
 
 export function createVehicles(shading, { room = 260 } = {}) {
-  const { u, lightOn, seenAlong } = shading, a = attribute('a', 'vec4'), dress = attribute('dress', 'vec4'), local = attribute('position', 'vec3'), facing = attribute('normal', 'vec3'), part = flat(attribute('part', 'float'));
+  const { lightOn, seenByCar } = shading, a = attribute('a', 'vec4'), dress = attribute('dress', 'vec4'), local = attribute('position', 'vec3'), facing = attribute('normal', 'vec3'), part = flat(attribute('part', 'float'));
   const shade = Fn(() => {
     const p = positionWorld, n = normalize(varying(turn(facing, a.w, float(0)))).toVar(), view = normalize(p.sub(cameraPosition)), paint = flat(toLinear(dress.xyz)), lights = flat(dress.w.mul(3.99).floor()), at = varying(local);
-    const lit = lightOn(p, n).toVar(), along = reflect(view, n), seen = seenAlong(p, along).toVar(), edge = saturate(view.dot(n).negate()).oneMinus().pow(5), is = k => abs(part.sub(k)).lessThan(0.5);
+    const lit = lightOn(p, n).mul(smoothstep(0.1, 0.8, at.y).mul(0.7).add(0.3)).toVar(), along = reflect(view, n), seen = seenByCar(p, along, select(part.sub(PART.glass).abs().lessThan(0.5), 0.5, 1.5)).toVar(), edge = saturate(view.dot(n).negate()).oneMinus().pow(5), is = k => abs(part.sub(k)).lessThan(0.5);
     const colour = vec3(0).toVar();
     // Drops of rain catch the light.
-    colour.assign(paint.mul(lit).mul(0.85).add(seen.mul(edge.mul(0.7).add(0.07))));
+    colour.assign(paint.mul(lit).mul(0.7).add(seen.mul(edge.mul(0.7).add(0.07))));
     If(is(PART.glass), () => { colour.assign(vec3(0.006, 0.007, 0.009).add(lit.mul(0.012)).add(seen.mul(edge.mul(0.8).add(0.1)))); });
     If(is(PART.dark), () => { colour.assign(vec3(0.02).mul(lit).add(seen.mul(0.03))); });
-    If(is(PART.tyre), () => { const r = vec2(at.y.sub(0.31), 0).length(); colour.assign(mix(vec3(0.012), vec3(0.16), step(0.02, abs(n.x).sub(0.9))).mul(lit)); });
+    If(is(PART.tyre), () => { colour.assign(vec3(0.011).mul(lit)); });
+    If(is(PART.rim), () => { colour.assign(vec3(0.22, 0.225, 0.235).mul(lit).add(seen.mul(0.12))); });
+    If(is(PART.plate), () => { colour.assign(vec3(0.62, 0.5, 0.2).mul(lit)); });
     If(is(PART.front), () => { colour.assign(vec3(0.25).mul(lit).add(seen.mul(0.3)).add(lin(0xfff2dc).mul(step(0.5, lights)).mul(9))); });
     If(is(PART.back), () => { colour.assign(vec3(0.22, 0.012, 0.01).mul(lit).add(seen.mul(0.12)).add(vec3(1, 0.03, 0.015).mul(step(0.5, lights).mul(1.6).add(step(1.5, lights).mul(5))))); });
     If(is(PART.sign), () => { colour.assign(vec3(1, 0.75, 0.4).mul(step(0.5, lights).mul(2.5)).add(vec3(0.6).mul(lit))); });

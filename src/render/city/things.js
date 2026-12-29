@@ -56,9 +56,9 @@ function treeShape() {
   limb([0, 0, 0], [0.05, 2.7, 0.02], 0.13, 0.09);
   const crowns = [[0, 4.6, 0, 1.5]];
   for (let n = 0; n < 6; n++) { const angle = n / 6 * 6.283 + rng(), out = 0.8 + rng() * 0.7, c = [Math.cos(angle) * out, 3.6 + rng() * 1.5, Math.sin(angle) * out, 0.85 + rng() * 0.45]; crowns.push(c); limb([0.05, 2.5, 0.02], [c[0] * 0.7, c[1] - 0.3, c[2] * 0.7], 0.06, 0.025); }
-  for (const [cx, cy, cz, r] of crowns) for (let n = 0; n < 120; n++) {
+  for (const [cx, cy, cz, r] of crowns) for (let n = 0; n < 300; n++) {
     const z = rng() * 2 - 1, angle = rng() * 6.283, s = Math.sqrt(1 - z * z), out = r * (0.55 + 0.45 * Math.sqrt(rng())), d = [Math.cos(angle) * s, z, Math.sin(angle) * s], c = [cx + d[0] * out, cy + d[1] * out * 0.8, cz + d[2] * out];
-    const size = 0.13 + rng() * 0.12, ua = rng() * 6.283, U = [Math.cos(ua) * size, (rng() - 0.5) * size, Math.sin(ua) * size], V = [-Math.sin(ua) * size * 0.5, (rng() - 0.3) * size, Math.cos(ua) * size * 0.5];
+    const size = 0.075 + rng() * 0.075, ua = rng() * 6.283, U = [Math.cos(ua) * size, (rng() - 0.5) * size, Math.sin(ua) * size], V = [-Math.sin(ua) * size * 0.5, (rng() - 0.3) * size, Math.cos(ua) * size * 0.5];
     const A = c.map((v, k) => v - U[k]), B = c.map((v, k) => v + V[k]), C = c.map((v, k) => v + U[k]), D = c.map((v, k) => v - V[k]), kind = 0.3 + rng() * 0.7;
     tri(A, B, C, d, kind);
     tri(A, C, D, d, kind);
@@ -75,7 +75,7 @@ export function createTrees(shading, room = 260) {
   const { lightOn, lightAt } = shading, leaf = flat(attribute('leaf', 'float')), facing = attribute('normal', 'vec3');
   const shade = Fn(() => {
     const p = positionWorld, n = normalize(varying(turn(facing, a.w, float(0)))), under = lightAt(p.sub(vec3(0, 1.6, 0)));
-    const green = mix(lin(0x2c4a22), lin(0x6a8a3a), leaf.mul(flat(b.y).mul(0.4).add(0.6)));
+    const green = mix(lin(0x1c3016), lin(0x4c6a2c), leaf.mul(flat(b.y).mul(0.4).add(0.6)));
     return select(leaf.lessThan(0.1), lin(0x4a3a2c).mul(lightOn(p, n)), green.mul(lightOn(p, n).mul(0.7).add(under.mul(0.5))));
   });
   return pool('trees', treeShape(), shading.material('trees', { position: turn(local.mul(b.x), a.w, float(0)).add(a.xyz), shade, side: DoubleSide }), room);

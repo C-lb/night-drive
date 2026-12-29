@@ -16,7 +16,7 @@ export function createShopMaterial(shading, interiors) {
     const size = flat(b.xy), kind = flat(b.z), state = flat(b.w), seed = flat(c.x), at = varying(vec2(local.x.add(0.5), local.y)).mul(size).toVar(); // metres from the bottom left
     const n = varying(vec3(yaw.sin(), 0, yaw.cos())), t = varying(right), p = positionWorld, view = normalize(p.sub(cameraPosition)).toVar(), far = p.sub(cameraPosition).length();
     const lit = lightOn(p, n).toVar(), grime = noiseAt(at.add(seed.mul(40)), 6).toVar();
-    const wall = tint.mul(grime.g.mul(0.5).add(0.5)).mul(0.6).mul(step(0.05, fract(at.y.div(0.3))).mul(0.3).add(0.7));
+    const wall = tint.mul(grime.g.mul(0.24).add(noiseAt(at, 1.6).b.mul(0.2)).add(0.56)).mul(0.6).mul(step(0.05, fract(at.y.div(0.3))).mul(0.3).add(0.7));
     const colour = wall.mul(lit).toVar(), pier = min(at.x, size.x.sub(at.x)), opening = step(0.16, pier).mul(step(at.y, HIGH));
     const wide = size.x.sub(0.32), spot = at.sub(vec2(0.16, 0));
 
@@ -29,8 +29,8 @@ export function createShopMaterial(shading, interiors) {
       const back = texture(interiors, inPicture(end)).depth(0).level(blur).rgb, front = texture(interiors, inPicture(show)).depth(1).level(blur);
       const isBack = step(DEEP - 0.01, hit), isSide = step(side, upDown).mul(isBack.oneMinus()), up = step(0, slide.y).mul(isBack.oneMinus()).mul(isSide.oneMinus());
       const tone = texture(interiors, corner.add(vec2(0.5, 0.05)).div(4)).depth(0).level(6).rgb.mul(0.8).add(0.12);
-      const goods = step(0.35, hash2(floor(vec2(hit.mul(3), end.y.mul(3.2))).add(seed.mul(31)))).mul(step(end.y, 2.2));
-      const sideWall = tone.mul(mix(1, 0.55, goods)), floorTile = mix(vec3(0.3, 0.28, 0.25), vec3(0.5, 0.48, 0.44), step(0.5, fract(end.x.add(floor(hit.mul(2)).mul(0.5)))));
+      // The shelves go on along the sides.
+      const sideWall = mix(tone, texture(interiors, inPicture(vec2(hit.div(DEEP).mul(wide), end.y))).depth(0).level(blur.add(0.6)).rgb, 0.8).mul(0.8), floorTile = mix(vec3(0.3, 0.28, 0.25), vec3(0.5, 0.48, 0.44), step(0.5, fract(end.x.add(floor(hit.mul(2)).mul(0.5)))));
       const tube = falling(0.1, 0.16, abs(fract(end.x.div(1.7)).sub(0.5)).mul(1.7)).mul(step(0.7, hit)).mul(step(hit, DEEP - 0.6)).mul(up);
       const seen = mix(mix(floorTile, vec3(0.62), up), sideWall, isSide), room = mix(seen, back, isBack).mul(hit.mul(-0.07).add(1.12)).toVar();
       const warm = mix(lin(0xffe4bc), lin(0xf0f6ff), step(0.45, hash1(seed.mul(3.1))));

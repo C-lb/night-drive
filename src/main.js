@@ -3,11 +3,12 @@
 //
 // ?seed=, ?quality=low|medium|high and ?scale= (a fixed picture size, 0.6 to 1) are for testing.
 
-import { Scene } from 'three/webgpu';
+import { Scene, Vector3 } from 'three/webgpu';
 import { createCar } from './drive/car.js';
 import { createCityNetwork } from './drive/cityNetwork.js';
 import { createCityPlan } from './drive/cityPlan.js';
 import { createPlanner } from './drive/planner.js';
+import { createAround } from './render/around.js';
 import { createCamera } from './render/camera.js';
 import { createCarModel } from './render/carModel.js';
 import { createCity, paintCity } from './render/city/city.js';
@@ -71,8 +72,8 @@ async function start() {
   const fixed = Number(params.get('scale')) || null;
 
   const pictures = await finish(paintCity(look), share => say(`Painting signs and shop fronts, ${percent(share)}`));
-  const scene = new Scene(), view = createCamera(), mirror = createMirror(), light = createLightTexture(renderer);
-  const shading = createShading({ look, light: light.texture, noise: createNoiseTexture() });
+  const scene = new Scene(), view = createCamera(), mirror = createMirror(), around = createAround(), light = createLightTexture(renderer);
+  const shading = createShading({ look, light: light.texture, noise: createNoiseTexture(), around });
   const city = createCity({ renderer, plan, network, look, shading, light, pictures, mirror: mirror.texture });
   const model = createCarModel(shading), post = createPost(renderer, scene, view.camera, shading, mirror);
   scene.add(createSky(shading), city.group, model.group);
@@ -106,7 +107,8 @@ async function start() {
   const eyeOf = () => (spot ? { x: spot.x, z: spot.z, heading: spot.heading ?? 0 } : flying ? flight.eye : pose);
   const fill = () => finish(city.fill(eyeOf()), share => say(`Building streets, ${percent(share)}`));
 
-  let last = null, busy = false, size = '';
+  const above = new Vector3();
+  let fresh = true, last = null, busy = false, size = '';
   function fit() {
     const { maxPixelRatio } = effects.settings, ratio = Math.min(devicePixelRatio, maxPixelRatio), now = [innerWidth, innerHeight, ratio].join();
     if (now === size || !innerWidth || !innerHeight) return;
@@ -126,7 +128,7 @@ async function start() {
     if (flying) flight.step(Math.min(dt, 0.1) * timeScale);
     const scale = fixed ?? scaler.sample(dt * 1000, now), eye = eyeOf();
     const shift = city.update(eye, Math.min(dt, 0.1), time, BUDGET);
-    if (shift) { post.shift(shift); model.shift(shift); }
+    if (shift) { post.shift(shift); model.shift(shift); around.shift(shift); }
     const { origin } = city, sin = Math.sin(pose.heading), cos = Math.cos(pose.heading), { u } = shading;
     model.group.visible = !flying;
     model.sync(pose, origin, time);
@@ -139,6 +141,16 @@ async function start() {
     u.tailAt.value.set(x - sin * 2.05, pose.y + 0.75 + off, z - cos * 2.05);
     u.carAt.value.set(x + (off ? 1e5 : 0), pose.y, z);
     u.carTo.value.set(sin, cos);
+    // The car can't be in its own reflection.
+    if (!flying) {
+      const hidden = [model.group, ...city.vehicles.meshes].filter(o => o.visible);
+      for (const o of hidden) o.visible = false;
+      u.inscatter.value = 0;
+      city.trim(model.group.position, 0.16);
+      around.render(renderer, scene, above.copy(model.group.position).setY(state.y + 1.3), fresh);
+      for (const o of hidden) o.visible = true;
+      fresh = false;
+    }
     post.render(effects.settings, scale, { trim: share => city.trim(view.camera.position, share) });
     model.settle();
     frames.last = dt * 1000;
@@ -154,6 +166,7 @@ async function start() {
     await fill();
     view.snap();
     post.cut();
+    fresh = true;
     last = null;
     busy = false;
   }

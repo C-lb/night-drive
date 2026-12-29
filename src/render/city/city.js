@@ -163,7 +163,7 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
   }
 
   return {
-    group, stream, materials, slots,
+    group, stream, materials, slots, vehicles,
     get origin() { return origin; },
     // Builds everything round a place before it is first shown
     *fill(at) {
