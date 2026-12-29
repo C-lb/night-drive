@@ -88,7 +88,7 @@ export const hongkong = {
     neon: {
       kinds: { tonglau: 4, composite: 5, pencil: 2, commercial: 4 }, corners: { composite: 3, commercial: 3 },
       behind: { count: [2, 4], kinds: { pencil: 3, commercial: 1 } },
-      signs: { blades: [2, 5], wall: 0.75, roof: 0.4, reach: 1.15, neon: 0.62 }, open: 0.85, clutter: 0.45, trees: 0.04,
+      signs: { blades: [2, 5], wall: 0.75, roof: 0.4, reach: 1.15, neon: 0.62 }, lamps: 0.5, open: 0.85, clutter: 0.45, trees: 0.04,
     },
     offices: {
       kinds: { office: 6, commercial: 2 }, corners: { office: 1 },
@@ -99,7 +99,7 @@ export const hongkong = {
       kinds: { lowhouse: 7, tonglau: 3 }, corners: { lowhouse: 2, tonglau: 1 },
       behind: { count: [0, 0], kinds: { pencil: 1 } },
       // Below nothing is nothing: a sign on every third front
-      signs: { blades: [-1, 1], wall: 0.12, roof: 0, reach: 0.22, neon: 0.3, strength: 0.5 }, open: 0.3, clutter: 0.6, trees: 0.8,
+      signs: { blades: [-1, 1], wall: 0.12, roof: 0, reach: 0.22, neon: 0.3, strength: 0.5 }, lamps: 1.3, open: 0.3, clutter: 0.6, trees: 0.8,
     },
     elevated: {
       kinds: { composite: 5, tonglau: 3, commercial: 2 }, corners: { composite: 1, commercial: 1 },
@@ -123,10 +123,11 @@ export const hongkong = {
       [0xff2a1c, 0x19ff7a], [0xff2a1c, 0xffc23a], [0x22ff88, 0xff3a24], [0x1fe8ff, 0xff2f6d], [0xff3fa0, 0x38c8ff],
       [0xffb52e, 0xff2a1c], [0x2fff9a, 0x2fff9a], [0xff2418, 0xff2418], [0xfff0d8, 0xff2a1c], [0x4aa0ff, 0xfff0d8], [0xffa226, 0x22ff88],
     ],
-    // Lit boxes: the face, the letters, the frame
+    // Lit boxes: the face, the letters, the frame, and the light it throws. A white face
+    // throws some of its letters' colour, or many of them together turn a street beige.
     boxes: [
-      [0xfff6e0, 0xc4120c, 0xc4120c], [0xfff6e0, 0x0c2f9c, 0xc4120c], [0xd8160c, 0xffe9a8, 0xffe9a8], [0xffc21c, 0xb4100c, 0x101010],
-      [0x0a7a3c, 0xfff6e0, 0xffe066], [0xf4fbff, 0x0a7a3c, 0x0a7a3c], [0x1238a8, 0xffffff, 0xffe066], [0xffffff, 0x151515, 0xd8160c], [0xe8f6ff, 0xb4128a, 0x1238a8],
+      [0xfff6e0, 0xc4120c, 0xc4120c, 0xff6a50], [0xfff6e0, 0x0c2f9c, 0xc4120c, 0x6a8cff], [0xd8160c, 0xffe9a8, 0xffe9a8], [0xffc21c, 0xb4100c, 0x101010],
+      [0x0a7a3c, 0xfff6e0, 0xffe066], [0xf4fbff, 0x0a7a3c, 0x0a7a3c, 0x58f0a0], [0x1238a8, 0xffffff, 0xffe066], [0xffffff, 0x151515, 0xd8160c, 0xff7a70], [0xe8f6ff, 0xb4128a, 0x1238a8, 0xff64d0],
     ],
     tubePower: 5.5, boxPower: 1.7,
   },
@@ -137,8 +138,8 @@ export const hongkong = {
 
   // The air. `glow` is the light of the town on it, low down and overhead.
   sky: {
-    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031, street: 0.38,
+    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031, street: 0.38, vivid: 0.55,
     skyline: 0.16, hills: { height: 0.13, colour: 0x0a0e15, lights: 0.4 },
-    ambient: { up: 0x232c40, down: 0x1a1614 },
+    ambient: { up: 0x2f3b57, down: 0x211d20 },
   },
 };

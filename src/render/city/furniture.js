@@ -15,14 +15,14 @@ export const CARS = { // metres, for finding room
 export function* buildFurniture(plan, i, j, look, content, sites, bounds) {
   const d = diceFor(plan, `furniture/${i}/${j}`), mood = look.districts[bounds.district];
   for (const road of streetsOf(plan, i, j)) {
-    lamps(d, content, road, look);
+    lamps(d, content, road, look, mood);
     for (const way of road.ways) trafficLight(content, plan, road, way);
     parkedCars(d, content, road, look);
     if (road.street.median > 0 && look.streets.medianFence) fence(content, road.place(road.from + 1, 0), road.place(road.to - 1, 0), RAISED);
     yield;
   }
   const radius = plan.junction(i, j).cornerRadius;
-  junctionLamps(content, plan, i, j, look);
+  junctionLamps(content, plan, i, j, look, mood);
   for (const [name, frame] of Object.entries(sidesOf(bounds))) {
     // Railings run back from each corner's crossing, just behind the kerb.
     for (const end of [0, 1]) if (d.chance(look.streets.railings)) {
@@ -39,7 +39,7 @@ export function* buildFurniture(plan, i, j, look, content, sites, bounds) {
 
 // One on the corner of each block, reaching out over the junction it stands at. Under a
 // railway they are shorter, so that they hang below the deck and not beside it.
-function junctionLamps(content, plan, i, j, look) {
+function junctionLamps(content, plan, i, j, look, { lamps: strength = 1 }) {
   const { height, colour, power, junction: { reach, share } } = look.streets.lamps, { cornerRadius: r } = plan.junction(i, j), wide = plan.streetX(i).halfWidth, deep = plan.streetZ(j).halfWidth, back = r - (r - 0.75) * Math.SQRT1_2;
   const covered = hasRailway(plan, i, j, look) || hasRailway(plan, i, j - 1, look), up = covered ? look.overhead.railway.deck - 0.9 : height + 0.9;
   for (const [sx, sz] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) {
@@ -49,7 +49,7 @@ function junctionLamps(content, plan, i, j, look) {
       content.bar(KIND.round, POLE, [x, RAISED + up - 0.1, z], [hx, RAISED + up + 0.25, hz], 0.1);
       content.box(KIND.metal, 0x5b5f60, hx, RAISED + up + 0.29, hz, 0.38, 0.12, 0.95, yaw);
       content.box(KIND.lamp, colour, hx, RAISED + up + 0.21, hz, 0.3, 0.05, 0.8, yaw);
-      content.lights.push({ x: hx, y: up - 0.6, z: hz, colour, power: power * share, yaw: 0, wide: true, lamp: true });
+      content.lights.push({ x: hx, y: up - 0.6, z: hz, colour, power: power * share * strength, yaw: 0, wide: true, lamp: true });
     });
   }
 }
@@ -60,7 +60,7 @@ function pole(content, x, z, height) {
   content.posts.push({ x, z, w: 0.24 });
 }
 
-function lamps({ rng }, content, road, look) {
+function lamps({ rng }, content, road, look, { lamps: strength = 1 }) {
   const { spacing, height, reach, colour, power } = look.streets.lamps, { street, place } = road, count = Math.max(2, Math.round((road.to - road.from) / spacing));
   const both = street.lanes > 1;
   for (let n = 0; n < count; n++) {
@@ -73,7 +73,7 @@ function lamps({ rng }, content, road, look) {
         const yaw = Math.atan2(head[0] - foot[0], head[1] - foot[1]);
         content.box(KIND.metal, 0x5b5f60, head[0], RAISED + height + 0.29, head[1], 0.34, 0.12, 0.85, yaw);
         content.box(KIND.lamp, colour, head[0], RAISED + height + 0.21, head[1], 0.27, 0.05, 0.7, yaw);
-        content.lights.push({ x: head[0], y: height - 0.6, z: head[1], colour, power, yaw: 0, wide: true, lamp: true });
+        content.lights.push({ x: head[0], y: height - 0.6, z: head[1], colour, power: power * strength, yaw: 0, wide: true, lamp: true });
       });
     }
   }

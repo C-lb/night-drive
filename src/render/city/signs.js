@@ -47,15 +47,15 @@ export const streetBoard = (look, n) => look.signs.boards.length + look.signs.sh
 function colours({ pick, chance }, look, share) {
   const tubes = chance(share), { signs } = look;
   if (!tubes) {
-    const [panel, a, b] = pick(signs.boxes);
-    return { tubes, colours: [a, b, panel], glow: panel, power: signs.boxPower };
+    const [panel, a, b, glow = panel] = pick(signs.boxes);
+    return { tubes, colours: [a, b, panel], glow, power: signs.boxPower };
   }
   const [a, b] = pick(signs.neon);
   return { tubes, colours: [a, b, pick([0x16100f, 0x0d1418, 0x1c1310, 0x101812])], glow: a, second: b, power: signs.tubePower };
 }
 
 function shine(content, sign, dress, { wide = true, yaw = sign.yaw, strength = 1 } = {}) {
-  const power = Math.sqrt(sign.w * sign.h) * (dress.tubes ? 3.4 : 4.6) * strength;
+  const power = Math.sqrt(sign.w * sign.h) * (dress.tubes ? 4.4 : 4.6) * strength;
   content.lights.push({ x: sign.x, y: sign.y, z: sign.z, colour: dress.glow, power, yaw, wide });
   if (dress.second !== undefined && dress.second !== dress.glow) content.lights.push({ x: sign.x, y: sign.y - sign.h * 0.3, z: sign.z, colour: dress.second, power: power * 0.4, yaw, wide });
 }
