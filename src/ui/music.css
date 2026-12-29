@@ -1,0 +1,63 @@
+/* The music card. It says nothing about where it sits: whoever adds it places it. */
+.music {
+  --sheet: rgb(13 17 24 / .95);
+  --control: #263041;
+  --control-hover: #323e52;
+  --control-press: #1d2533;
+  --well: #090c12;
+  --hairline: rgb(200 212 232 / .16);
+  --ink: #eef2f8;
+  --ink-2: #b6c0cf;
+  --ink-3: #79859a;
+  --bad: #ff9d8c;
+  --radius: 10px;
+  --target: 2.5em;
+  width: 22em; box-sizing: border-box; padding: .9em; border-radius: 14px;
+  background: var(--sheet); box-shadow: 0 0 0 1px var(--hairline); color: var(--ink);
+  font: 500 var(--size, 13px)/1.4 var(--font, system-ui, sans-serif); text-align: left; pointer-events: auto;
+  -webkit-font-smoothing: antialiased;
+}
+.music *, .music *::before { box-sizing: border-box; }
+.music[hidden], .music [hidden] { display: none !important; }
+.music .icon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.music-row { display: flex; gap: .9em; }
+.music-art { position: relative; flex: none; width: 5.9em; height: 5.9em; border-radius: 8px; overflow: hidden;
+  display: grid; place-items: center; background: var(--control); color: var(--ink-2); }
+.music-art .icon { width: 1.8em; height: 1.8em; }
+.music-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.music-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: .4em; }
+.music-title, .music-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.4em; }
+.music-title { font-weight: 600; font-size: 1.08em; }
+.music-detail { color: var(--ink-2); }
+.music[data-changing] .music-names { opacity: .55; }
+
+.music-buttons { display: flex; align-items: center; gap: .15em; margin-left: -.55em; }
+.music button { display: inline-flex; align-items: center; justify-content: center; flex: none; height: var(--target); margin: 0; border: 0;
+  border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.music .music-icon { width: var(--target); background: none; }
+.music .music-link { margin-left: auto; }
+.music button:hover { background: var(--control-hover); }
+.music button:active { background: var(--control-press); }
+.music .music-quiet { color: var(--ink-2); }
+.music .music-quiet[aria-expanded=true] { background: var(--control); color: var(--ink); }
+.music button:disabled { background: none; color: var(--ink-3); cursor: default; }
+.music :is(button, input):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.music-text { padding: 0 1.2em; }
+
+.music-progress { height: 2px; margin-top: .9em; border-radius: 1px; background: var(--hairline); overflow: hidden; }
+.music-progress div { height: 100%; background: var(--ink-2); transform-origin: left; transform: scaleX(0); }
+
+.music-heading { font-weight: 600; font-size: 1.08em; }
+.music-says { margin-top: .3em; color: var(--ink-2); line-height: 1.5; }
+.music-message .music-buttons { margin: .7em 0 0; }
+
+.music-form { margin-top: .9em; }
+.music-field { display: flex; gap: .5em; }
+.music input { flex: 1; min-width: 0; height: var(--target); padding: 0 .8em; border: 1px solid var(--hairline); border-radius: var(--radius);
+  background: var(--well); color: var(--ink); font: inherit; }
+.music input::placeholder { color: var(--ink-3); opacity: 1; }
+.music input[aria-invalid=true] { border-color: var(--bad); }
+.music-error { margin-top: .5em; color: var(--bad); line-height: 1.45; }
+
+@media (pointer: coarse) { .music { --target: 44px; } }
