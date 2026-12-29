@@ -20,6 +20,8 @@ Caleb wants something to put on and watch: a night drive with his music playing.
 
 **Decided by Caleb:** city at night with neon signs; after a good stretch the car signals and turns; an FSD mode; music through Spotify; a second, roadtrip version; view from behind the car first, then from inside.
 
+**Added by Caleb on 29 Dec, after work began:** the feel of a real, vibrant city seen in something like Google Earth, but with the streets empty: a Chinese city, Hong Kong, Japan, San Francisco or New York. It applies to the roadtrip as well.
+
 **Told to Caleb, not objected to:** one new app separate from Snow Rally, reusing its car and rendering; a local helper controls the Spotify desktop app instead of Spotify's web API; it works on his Mac only; the inside view has a dashboard, a wheel that turns by itself, and a centre screen with album art and FSD's view of the road.
 
 **Builder's calls, open to change:** everything below that is not in those two lists.
@@ -32,7 +34,7 @@ Caleb wants something to put on and watch: a night drive with his music playing.
 
 ## Not doing
 
-Scoring, damage, pedestrians, multiplayer, mobile, a WebGL fallback, visuals that react to the music, Spotify's web API, real brands or real places, public hosting.
+Scoring, damage, pedestrians, multiplayer, mobile, a WebGL fallback, visuals that react to the music, Spotify's web API, real brands, real map or photogrammetry data (generated cities in the style of real ones instead; real street maps could come later), public hosting.
 
 ## What would make it a failure
 
@@ -51,7 +53,8 @@ Scoring, damage, pedestrians, multiplayer, mobile, a WebGL fallback, visuals tha
 
 ## The drive
 
-- **Driving side:** left, as in Singapore. The driver's seat is on the right.
+- **Driving side:** set by the city: left in Hong Kong and Tokyo, right in Chongqing, New York and San Francisco. The driver's seat is on the side nearer the middle of the road.
+- **Empty streets (default):** no moving traffic, but the city looks lived in: lit shops and windows, parked cars, signs, steam. Traffic lights mostly turn green as you come up to them, so you still stop now and then. A "Light traffic" setting adds other cars.
 - **FSD on (default):** the car drives itself. It keeps its lane, obeys limits and traffic lights, and keeps a gap. After 25 to 60 seconds of going straight on it picks a turn it can make, signals at least 3 seconds before slowing, turns at 15 to 25km/h, and the blinker cancels once it is straight again.
 - **Taking over:** F switches FSD on and off. Steering or braking also switches it off, with a soft chime. Switching it on brings the car smoothly back to the nearest lane from wherever it is.
 - **Speeds:** city 50km/h with 60 on avenues; roadtrip 80 to 100km/h.
@@ -71,6 +74,20 @@ Scoring, damage, pedestrians, multiplayer, mobile, a WebGL fallback, visuals tha
 | Music: play or pause, previous, next | Space, comma, full stop |
 | Pause / mute the car / hide interface | Esc / M / H |
 
+## The cities
+
+Five styles, picked on the start screen, each a set of parameters over the same generator. Built in this order, each finished before the next:
+
+| Style | What makes it itself |
+|---|---|
+| Hong Kong | Narrow streets walled by tall, thin old blocks; big signs stacked out over the road; air conditioners, bamboo scaffolding, footbridges, green and red neon |
+| Tokyo | Tight side streets off wide avenues; vertical sign stacks on every building, big screens, vending machines, overhead cables, railway overhead |
+| Chongqing | Huge towers with lines of light on their edges, layered expressways and flyovers, haze, a river with a lit bridge |
+| New York | Long straight avenues and a strict grid, brick walk-ups with fire escapes, water tanks, steam from the street, glass towers beyond |
+| San Francisco | Steep streets with crests, bay-window houses in rows, cable-car tracks and wires, fog, a red suspension bridge in the distance |
+
+Streets, blocks and shops are invented. City character and a distant skyline may be recognisable. Sign text is in the city's own language, using fonts already on the Mac, with invented and checked harmless wording. San Francisco comes last because its hills need a different reflection method from flat streets.
+
 ## The city
 
 An endless seeded grid, built in blocks around the car and dropped behind it. Block sizes vary, some avenues are wider, and districts change the mood every kilometre or so: neon entertainment streets, office towers, quiet low-rise with corner shops, an elevated railway or expressway overhead. The ground is flat.
@@ -83,7 +100,7 @@ An endless seeded grid, built in blocks around the car and dropped behind it. Bl
 
 ## The roadtrip
 
-One endless road through changing country: coast, pine hills, farmland, red desert, blending over a few hundred metres each. It starts in late afternoon and runs slowly through sunset, night and dawn, one full cycle every 20 minutes; T holds or releases the time. Every 2 to 4 minutes there is a junction where the car signals and turns onto another road. It also overtakes slower traffic, signalling both ways. Lit farmhouses, petrol stations, road signs, power lines, distant towns after dark.
+One endless road through changing country, each part in the spirit of somewhere real: a Californian coast road with sea cliffs, a Japanese mountain pass with cedar woods, guard rails and small towns, terraced hills and karst peaks as in southern China, and red desert. They blend over a few hundred metres each, and other traffic is off by default here too. It starts in late afternoon and runs slowly through sunset, night and dawn, one full cycle every 20 minutes; T holds or releases the time. Every 2 to 4 minutes there is a junction where the car signals and turns onto another road. It also overtakes slower traffic, signalling both ways. Lit farmhouses, petrol stations, road signs, power lines, distant towns after dark.
 
 ## Music
 
@@ -107,7 +124,7 @@ A start screen over the moving scene: City or Roadtrip, drive yourself or FSD, q
 - Files in `src/drive/` never import `three` or touch the DOM.
 - Units are metres, seconds, radians. Y is up. Heading 0 points along +Z.
 - Random numbers only through `makeRng(seed)`; no `Math.random()` in world or texture code.
-- No image or font files; all textures and signs are generated in code. No real brands, places or people.
+- No image or font files; all textures and signs are generated in code, with system fonts for sign text. No real brands or people.
 - WebGPU only, with a plain message naming browsers that work. Every loading or error state has a way out.
 - Interface: load the `anti-vibecode` skill first. Flat buttons, inline SVG icons, no icon webfont, no em dashes, no teaser lines.
 - TSL and WebGPU APIs move quickly. Read the source in `node_modules/three` before using a node; don't write from memory.
@@ -144,10 +161,10 @@ Segment ids carry their grid or section coordinates, so any segment can be rebui
 
 **Files:** `package.json`, `vite.config.js`, `index.html`, `.gitignore`, `src/drive/rng.js`, `src/drive/noise.js`, `src/drive/cityPlan.js`, `src/drive/cityNetwork.js`; tests for each.
 
-**Produces:** `createCityPlan(seed)` with `streetX(i)`, `streetZ(j)` (centre, half width, lanes each way, one of the two avenue classes), `block(i, j)` (`{x0, z0, x1, z1, district, seed}`), `district(x, z)`. `createCityNetwork(plan): Network`.
+**Produces:** `STYLES` (`{id, name, side: 'left'|'right', …street and block parameters}`) and `createCityPlan(seed, styleId)` with `streetX(i)`, `streetZ(j)` (centre, half width, lanes each way, one of the two avenue classes), `block(i, j)` (`{x0, z0, x1, z1, district, seed}`), `district(x, z)`. `createCityNetwork(plan): Network`.
 
 - [ ] Copy `rng.js` and `noise.js` with their tests. Install three, vite, vitest at Snow Rally's versions.
-- [ ] Tests first: the same seed gives the same city; every segment's `next` exists and starts where it ends (within 1cm and 1 degree); `limit` obeys the sideways comfort limit on junction curves; lanes keep left; no dead ends within 200 random walks of 50 junctions; crossing directions are never green together, with amber 3s and at least 1s of all red; `nearest` is right on 1,000 random points and takes under 0.1ms on average; coordinates 100km out behave the same.
+- [ ] Tests first: the same seed gives the same city; every segment's `next` exists and starts where it ends (within 1cm and 1 degree); `limit` obeys the sideways comfort limit on junction curves; lanes keep to the style's side; no dead ends within 200 random walks of 50 junctions; crossing directions are never green together, with amber 3s and at least 1s of all red; `nearest` is right on 1,000 random points and takes under 0.1ms on average; coordinates 100km out behave the same.
 - [ ] Commit.
 
 ### Task 2: Car and self-driving
@@ -173,10 +190,17 @@ Segment ids carry their grid or section coordinates, so any segment can be rebui
 
 **Files:** `src/render/*` (renderer, loop, textures, materials, post, effects and carModel adapted from Snow Rally), `src/render/city/*` (streets, buildings, neon, props, lights, reflection, sky), `src/main.js`.
 
+- [ ] Hong Kong only in this task. Everything that makes a style is data or a named module, so that Task 4b adds cities without rewriting it.
 - [ ] The car in street trim: no number panels, lamp pods, roof vent or mudflaps; working headlights, brake lights and indicators.
 - [ ] Streets, buildings, neon, props, wet reflection and sky as in "The city", streamed in blocks with no visible popping and no frame over 33ms from building a block.
 - [ ] A fly-through camera on `?fly`. Judge screenshots in every district critically against "What would make it a failure".
 - [ ] Commit per part.
+
+### Task 4b: The other cities
+
+After Task 5 is approved with Hong Kong. One commit and review per city: Tokyo, Chongqing, New York, San Francisco.
+
+- [ ] Each is told apart from the others at a glance in a still with no interface. San Francisco adds `heightAt` to the city network, with gradients up to 17%, and replaces the planar reflection there.
 
 ### Task 5: City drive
 
