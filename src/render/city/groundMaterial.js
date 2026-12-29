@@ -2,6 +2,7 @@
 // (mirror.js), read several times up and down the screen so that it smears towards the
 // eye as it does on a wet street, and more where the surface is rough.
 
+import { DoubleSide } from 'three/webgpu';
 import { Fn, If, Loop, abs, attribute, cameraPosition, clamp, dot, float, floor, fract, max, min, mix, positionWorld, pow, saturate, screenUV, select, smoothstep, step, texture, varying, vec2, vec3 } from 'three/tsl';
 import { MARK } from './content.js';
 import { falling, flat, hash2, lin } from '../shading.js';
@@ -74,5 +75,6 @@ export function createGroundMaterial(shading, { mirror, words }) {
     return albedo.mul(lit).mul(shine.mul(0.5).oneMinus()).add(back.mul(shine).mul(under.mul(0.8).oneMinus()));
   });
 
-  return shading.material('ground', { shade });
+  // Strips are laid in either direction along a street, so their corners go round either way.
+  return shading.material('ground', { shade, side: DoubleSide });
 }
