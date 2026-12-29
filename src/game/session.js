@@ -25,6 +25,8 @@ const ROOM = 2;                 // metres to other cars where the car is put bac
 const OFF_ROAD = 2.5;           // metres from the middle of the nearest lane, whichever way that goes
 const LOOK = 0.25, SETTLED = 1; // seconds between looks at the road, and in its lane before it is back in it
 const HARD = 0.4;               // brake: while FSD needs more than this, it isn't settled yet
+const TIGHT = 1;                // metres: nor with another car nearer than this. FSD keeps 3 to one in front
+const ALONG = Math.cos(0.055);   // and it goes the way the lane does, and not slowly across it
 const START_OF_LANE = 6, END_OF_LANE = 16; // metres to keep from a lane's ends then
 
 // solidsNear(x, z): what stands still there and can be hit, as in hits.js
@@ -34,7 +36,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
   let fsd = true, holding = false, limit = 0, sinceLook = 0, inLane = true, reversing = false;
   const takeover = createTakeover();
   let sinceHit = Infinity, controls = NONE, against = null; // against: where and when FSD ran into something
-  const guard = createGuard(car, solidsNear), before = new Map(); // before: where the cars close by were
+  const guard = createGuard(car, solidsNear), before = new Map(); // before: how the other cars were
   let settled = 0;                              // seconds in its lane, more or less
   const counts = { guarded: 0, fsdHits: 0, handHits: 0, stuck: 0, puts: 0, metres: 0, turns: 0 };
 
@@ -56,8 +58,9 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     if (seg.kind === 'lane') limit = seg.limit; // over a junction the last one still holds
     if (!fsd) return;
     const p = seg.points.findLast(q => q.s <= spot.s) ?? seg.points[0];
-    settled = inLane && Math.cos(state.heading - p.heading) > 0.99 ? settled + LOOK : 0;
-    if (settled > SETTLED && !guard.braking && controls.brake < HARD) guard.disarm();
+    settled = inLane && Math.cos(state.heading - p.heading) > ALONG ? settled + LOOK : 0;
+    // On a junction others may still be crossing, and it may still be closing in on one in front.
+    if (settled > SETTLED && seg.kind === 'lane' && planner.reason !== 'Keeping a gap' && !guard.braking && controls.brake < HARD && cars().every(c => spaceBetween(state, c) > TIGHT)) guard.disarm();
     else if (!inLane && !guard.armed && planner.reason === 'Getting back in lane') guard.arm();
   }
 
@@ -159,7 +162,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     if (dt <= 0) return;
     time += dt;
     before.clear();
-    for (const c of cars()) if (isNear(c, NEAR + 2)) before.set(c, { x: c.x, z: c.z, heading: c.heading });
+    for (const c of cars()) before.set(c, { x: c.x, z: c.z, heading: c.heading, speed: c.speed });
     traffic?.update(dt, time, state);
     if (!fsd) takeover.follow(input);
     else if (takeover.wanted(input)) setFsd(false);
@@ -168,7 +171,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
       controls = planner.update(dt, time, state, cars());
       if (!turning && planner.nextTurn?.distance === 0) counts.turns++;
       const braked = guard.braking;
-      controls = guard.check(controls, dt, cars());
+      controls = guard.check(controls, dt, cars(), before);
       if (guard.braking && !braked) counts.guarded++;
       reversing = controls.reverse;
     } else controls = byHand(input);

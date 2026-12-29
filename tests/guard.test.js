@@ -152,6 +152,25 @@ describe('FSD on its way back to a lane, with another car about', () => {
   });
 });
 
+describe('FSD that closes in fast on a car in front', () => {
+  it.each([[5.5, 2, 68], [3, 1, 71]])('stops behind it: it goes at %s m/s, brakes with %s m/s² and is %s m ahead', (speed, rate, ahead) => {
+    const other = { x: 1e4, z: 1e4, heading: 0, speed, steer: 0 };
+    const session = createSession({ plan, seed: '1', makeTraffic: () => ({ cars: [other], update(dt) {
+      other.speed = Math.max(0, other.speed - rate * dt);
+      other.x += Math.sin(other.heading) * other.speed * dt;
+      other.z += Math.cos(other.heading) * other.speed * dt;
+    } }) }), { x, z, heading } = session.state;
+    session.setStreets('light');
+    session.setFsd(false);
+    session.put({ x, z, heading, speed: 100 / 3.6 });
+    Object.assign(other, { x: x + Math.sin(heading) * ahead, z: z + Math.cos(heading) * ahead, heading });
+    session.setFsd(true);
+    run(session, 12);
+    expect(session.counts.fsdHits).toBe(0);
+    expect(session.counts.puts).toBe(0);
+  });
+});
+
 describe('another car that drives into this one', () => {
   function rammed(speed) {
     const session = createSession({ plan, seed: '1', makeTraffic: () => ({ cars: [other], update(dt) { other.x += other.speed * dt; } }) }), { state } = session;
