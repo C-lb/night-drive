@@ -28,6 +28,18 @@
 <body>
   <canvas id="view" aria-label="A car driving through a city at night"></canvas>
   <div id="panel" role="status"><h1>Night Drive</h1><p>Starting</p></div>
+  <script>
+    // Here and not in the program, which may be the thing that doesn't arrive
+    setTimeout(() => {
+      const panel = document.querySelector('#panel');
+      if (panel.hidden || panel.querySelector('button')) return;
+      const note = document.createElement('p'), button = document.createElement('button');
+      note.textContent = 'This is taking longer than usual.';
+      Object.assign(button, { type: 'button', textContent: 'Reload', title: 'Load this page again' });
+      button.addEventListener('click', () => { button.disabled = true; button.textContent = 'Reloading'; location.reload(); });
+      panel.append(note, button);
+    }, 15000);
+  </script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -8,11 +8,12 @@ import { createCar } from './drive/car.js';
 import { createCityNetwork } from './drive/cityNetwork.js';
 import { createCityPlan } from './drive/cityPlan.js';
 import { createPlanner } from './drive/planner.js';
+import { createPanel } from './panel.js';
 import { createAround } from './render/around.js';
 import { createCamera } from './render/camera.js';
 import { createCarModel } from './render/carModel.js';
 import { createCity, paintCity } from './render/city/city.js';
-import { createLampShadow, SHADOW_LAYER } from './render/lampShadow.js';
+import { createLampShadow } from './render/lampShadow.js';
 import { createLightTexture } from './render/city/lightTexture.js';
 import { lookOf } from './render/city/looks/index.js';
 import { createEffects, createResolutionScaler } from './render/effects.js';
@@ -28,29 +29,21 @@ import { createSky } from './render/sky.js';
 const BROWSERS = 'Night Drive needs WebGPU. It works in current Chrome or Edge on Windows, macOS, ChromeOS and Android, in Safari 26 or later, and in Firefox 141 or later on Windows.';
 const BUDGET = 2.5; // ms a frame for building streets
 
-const canvas = document.querySelector('#view'), panel = document.querySelector('#panel');
+const canvas = document.querySelector('#view');
 const params = new URLSearchParams(location.search);
 
-function showMessage(title, text, button) {
-  const heading = document.createElement('h1'), body = document.createElement('p'), action = document.createElement('button');
-  heading.textContent = title;
-  body.textContent = text;
-  Object.assign(action, { type: 'button', textContent: button, title: 'Load this page again' });
-  action.addEventListener('click', () => { action.disabled = true; action.textContent = 'Reloading'; location.reload(); });
-  panel.replaceChildren(heading, body, action);
-  panel.hidden = false;
-  action.focus();
-}
-const stopped = () => showMessage('The drive stopped', 'Something went wrong while drawing. Reload to start again.', 'Reload');
-const say = text => { panel.querySelector('p').textContent = text; };
+const panel = createPanel(document.querySelector('#panel'), { document, reload: () => location.reload() });
+const stopped = () => panel.fail('The drive stopped', 'Something went wrong while drawing. Reload to start again.');
 const breathe = () => new Promise(resolve => { setTimeout(resolve); });
 
-// Runs long work in short pieces, so that the page can draw and answer.
+// Runs long work in short pieces, so that the page can draw and answer. Gives up when
+// something has gone wrong meanwhile.
 async function finish(work, tell) {
   let last = performance.now();
   for (;;) {
     const { done, value } = work.next();
     if (done) return value;
+    if (panel.over) throw new Error('Loading was stopped.');
     if (performance.now() - last > 30) { tell(value); await breathe(); last = performance.now(); }
   }
 }
@@ -58,11 +51,10 @@ const percent = share => `${Math.round(share * 100)}%`;
 
 async function start() {
   const made = await createRenderer(canvas);
-  if (!made.ok) return showMessage('This browser can\u2019t show the city', `${BROWSERS} ${made.reason}`, 'Try again');
+  if (!made.ok) return panel.fail('This browser can\u2019t show the city', `${BROWSERS} ${made.reason}`, 'Try again');
   const { renderer } = made;
-  let running = null, lost = false;
+  let running = null;
   renderer.onDeviceLost = info => {
-    lost = true;
     console.error('The graphics device was lost.', info);
     running?.();
     stopped();
@@ -72,7 +64,7 @@ async function start() {
   const effects = createEffects(['low', 'medium', 'high'].includes(params.get('quality')) ? params.get('quality') : 'medium'), scaler = createResolutionScaler();
   const fixed = Number(params.get('scale')) || null;
 
-  const pictures = await finish(paintCity(look), share => say(`Painting signs and shop fronts, ${percent(share)}`));
+  const pictures = await finish(paintCity(look), share => panel.say(`Painting signs and shop fronts, ${percent(share)}`));
   const scene = new Scene(), view = createCamera(), mirror = createMirror(), around = createAround(), lamp = createLampShadow(), light = createLightTexture(renderer);
   const shading = createShading({ look, light: light.texture, noise: createNoiseTexture(), around, lamp });
   const city = createCity({ renderer, plan, network, look, shading, light, pictures, mirror: mirror.texture });
@@ -106,7 +98,7 @@ async function start() {
   }
 
   const eyeOf = () => (spot ? { x: spot.x, z: spot.z, heading: spot.heading ?? 0 } : flying ? flight.eye : pose);
-  const fill = () => finish(city.fill(eyeOf()), share => say(`Building streets, ${percent(share)}`));
+  const fill = () => finish(city.fill(eyeOf()), share => panel.say(`Building streets, ${percent(share)}`));
 
   const above = new Vector3();
   let count = 0, fresh = true, last = null, busy = false, size = '';
@@ -165,7 +157,7 @@ async function start() {
     busy = true;
     Object.assign(old, state);
     Object.assign(pose, state);
-    say('Building streets');
+    panel.say('Building streets');
     await fill();
     view.snap();
     post.cut();
@@ -191,16 +183,16 @@ async function start() {
 
   await fill();
   view.snap();
-  say('Almost there');
+  panel.say('Almost there');
   await breathe();
-  if (lost) return undefined;
+  if (panel.over) return undefined;
   running = startLoop(update, draw, stopped);
   // The first frames compile every shader, so keep the message until they are done.
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (!lost) panel.hidden = true; window.__drive.ready = true; }));
+  requestAnimationFrame(() => requestAnimationFrame(() => { window.__drive.ready = panel.done(); }));
   return undefined;
 }
 
 start().catch(error => {
   console.error(error);
-  showMessage('The city didn\u2019t load', 'Something went wrong while getting it ready. Reload to try again.', 'Reload');
+  panel.fail('The city didn\u2019t load', 'Something went wrong while getting it ready. Reload to try again.');
 });
