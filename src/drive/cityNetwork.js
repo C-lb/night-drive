@@ -306,6 +306,7 @@ export function createCityNetwork(plan) {
   // started again, and everything asked before that is forgotten.
   function requestGreen(lightId, eta, time) {
     const light = readLight(lightId), group = light.order % light.phases;
+    if (!Number.isFinite(time)) return; // it would spoil `now` for every later request
     if (time < now - JITTER) {
       services.clear();
       now = time;

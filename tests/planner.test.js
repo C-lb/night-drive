@@ -1,0 +1,264 @@
+import { describe, expect, test } from 'vitest';
+import { createCar } from '../src/drive/car.js';
+import { createCityNetwork } from '../src/drive/cityNetwork.js';
+import { createCityPlan } from '../src/drive/cityPlan.js';
+import { createPlanner } from '../src/drive/planner.js';
+import { makeRng } from '../src/drive/rng.js';
+import { drive, touching, wrap } from './driving.js';
+import { expectGoodDrive } from './goodDrive.js';
+
+const DT = 1 / 60;
+
+describe.each(['hongkong', 'newyork', 'tokyo'])('driving itself in %s, streets empty', style => {
+  test.each([1, 2])('10 minutes, seed %s', seed => {
+    const seen = drive({ style, seed, minutes: 10 });
+    expectGoodDrive(seen);
+    expect(seen.brake, JSON.stringify(seen.worst)).toBeLessThan(2.5);
+    expect(seen.jerk, JSON.stringify(seen.worst)).toBeLessThan(2.6);
+    expect(seen.stopped / 600).toBeLessThan(0.2);
+    expect(seen.plannerMs).toBeLessThan(1); // the goal is 0.2; loose, for a busy machine
+  });
+});
+
+const city = (seed, style) => {
+  const network = createCityNetwork(createCityPlan(seed, style)), asked = [];
+  const listening = { ...network, requestGreen: (...args) => { asked.push(args); network.requestGreen(...args); } };
+  return { network: listening, asked };
+};
+const begin = (network, pose, seed = 1) => {
+  const car = createCar(), planner = createPlanner(network, { seed });
+  car.reset(pose);
+  planner.engage(car.state);
+  return { car, planner };
+};
+
+describe('planner', () => {
+  test('the same seed drives the same way', () => {
+    const run = seed => {
+      const { network } = city('same', 'hongkong'), { car, planner } = begin(network, network.segment('lane/0/0/+z/0').points[3], seed);
+      for (let n = 0; n < 60 * 240; n++) car.step(planner.update(DT, n * DT, car.state, []), DT);
+      return { ...car.state };
+    };
+    expect(run(4)).toEqual(run(4));
+    expect(new Set([1, 2, 3, 4, 5].map(seed => run(seed).x)).size).toBeGreaterThan(1);
+  });
+
+  test('asks for each light once, with the time it reads it at, on passing the line before', () => {
+    const { network, asked } = city('ask', 'hongkong');
+    const { car, planner } = begin(network, network.segment('lane/0/0/+z/0').points[3]);
+    let at = 0;
+    for (let n = 0; n < 60 * 240; n++) {
+      const count = asked.length;
+      at = n * DT;
+      const crossing = planner.route[0];
+      car.step(planner.update(DT, at, car.state, []), DT);
+      for (const [id, eta, time] of asked.slice(count)) {
+        expect(time).toBe(at);
+        expect(eta).toBeGreaterThan(2);
+        expect(eta).toBeLessThan(60);
+        expect(planner.route.find(s => s.light && s !== crossing).light).toBe(id);
+      }
+    }
+    expect(asked.length).toBeGreaterThan(12);
+    for (let n = 1; n < asked.length; n++) expect(asked[n][0]).not.toBe(asked[n - 1][0]);
+  });
+
+  test('route runs on from the car, unbroken, and nextTurn is the first turn on it', () => {
+    const { network } = city('route', 'newyork');
+    const { car, planner } = begin(network, network.segment('lane/0/0/+z/0').points[3]);
+    let turns = 0;
+    for (let n = 0; n < 60 * 200; n++) {
+      car.step(planner.update(DT, n * DT, car.state, []), DT);
+      const { route, nextTurn } = planner;
+      expect(route.length).toBeGreaterThan(2);
+      if (n % 20) continue;
+      for (let k = 1; k < route.length; k++) expect(route[k - 1].next).toContain(route[k].id);
+      if (nextTurn) {
+        turns++;
+        expect(['left', 'right']).toContain(nextTurn.turn);
+        expect(nextTurn.distance).toBeGreaterThanOrEqual(0);
+        const on = route.find(s => s.turn !== 'straight');
+        if (on) expect(on.turn).toBe(nextTurn.turn);
+      }
+      expect(planner.reason).toMatch(/^[A-Z][a-z ]+$/);
+    }
+    expect(turns).toBeGreaterThan(20);
+  });
+
+  // Lights that anyone else could change without warning.
+  test('a light that turns against it late: it stops if it can, and otherwise clears on amber, never on red', () => {
+    const base = createCityNetwork(createCityPlan('late', 'hongkong'));
+    let stops = 0, through = 0;
+    for (let k = 0; k < 40; k++) {
+      let ambers = null;
+      const network = { ...base, requestGreen() {}, lightState: (id, t) => (ambers === null || t < ambers ? 'green' : t < ambers + 3 ? 'amber' : 'red') };
+      const lane = base.segment('lane/0/0/+z/0'), line = lane.length;
+      const { car, planner } = begin(network, { ...lane.points[1], speed: 13.5 });
+      let front = 0, before = 0, hardest = 0;
+      const when = 10 + k * 2; // metres before the line at which it changes
+      for (let n = 0; n < 60 * 12; n++) {
+        front = car.state.z - lane.points[0].z + 2.15;
+        if (ambers === null && line - front < when) ambers = n * DT;
+        const was = car.state.speed;
+        car.step(planner.update(DT, n * DT, car.state, []), DT);
+        hardest = Math.max(hardest, (was - car.state.speed) / DT);
+        const after = car.state.z - lane.points[0].z + 2.15;
+        if (before <= line && after > line) expect(network.lightState(lane.light, n * DT), `${when}m`).not.toBe('red');
+        before = after;
+        if (ambers !== null && n * DT > ambers + 9) break;
+      }
+      if (before > line) through++; else { stops++; expect(line - before).toBeLessThan(6); }
+      expect(hardest, `${when}m`).toBeLessThan(3.1);
+    }
+    expect(stops).toBeGreaterThan(8);
+    expect(through).toBeGreaterThan(8);
+  });
+
+  test('waits on green while a car is still crossing, then goes', () => {
+    const base = createCityNetwork(createCityPlan('clear', 'hongkong'));
+    const network = { ...base, requestGreen() {}, lightState: () => 'green' };
+    const lane = base.segment('lane/0/0/+z/0'), over = base.segment('cross/0/0/+x/straight/0');
+    const { car, planner } = begin(network, { ...lane.points[3], speed: 10 });
+    const p = over.points[Math.floor(over.points.length / 2)];
+    const other = { ...car.state, x: p.x, z: p.z, heading: p.heading, speed: 0 };
+    const front = () => car.state.z - lane.points[0].z + 2.15;
+    for (let n = 0; n < 60 * 20; n++) car.step(planner.update(DT, n * DT, car.state, [other]), DT);
+    expect(car.state.speed).toBe(0);
+    expect(front()).toBeLessThan(lane.length);
+    expect(front()).toBeGreaterThan(lane.length - 5);
+    for (let n = 1200; n < 60 * 28; n++) { other.x += 10 * DT; car.step(planner.update(DT, n * DT, car.state, [other]), DT); }
+    expect(front()).toBeGreaterThan(lane.length + 10);
+  });
+
+  test('keeps behind a slow car, and behind one that stops', () => {
+    const base = createCityNetwork(createCityPlan('gap', 'hongkong'));
+    const network = { ...base, requestGreen() {}, lightState: () => 'green' };
+    const lane = base.segment('lane/0/0/+z/0');
+    const { car, planner } = begin(network, { ...lane.points[2], speed: 12 });
+    const other = { ...car.state, z: car.state.z + 30, speed: 5 };
+    let nearest = Infinity;
+    for (let n = 0; n < 60 * 25; n++) {
+      if (n > 60 * 15) other.speed = Math.max(0, other.speed - 6 * DT);
+      other.z += other.speed * DT;
+      car.step(planner.update(DT, n * DT, car.state, [other]), DT);
+      if (n > 60 * 12 && n < 60 * 15) { expect(car.state.speed).toBeCloseTo(5, 0); expect(planner.reason).toBe('Keeping a gap'); }
+      nearest = Math.min(nearest, other.z - car.state.z - 4.3);
+    }
+    expect(car.state.speed).toBe(0);
+    expect(nearest).toBeGreaterThan(1.5);
+    expect(nearest).toBeLessThan(5);
+  });
+
+  test('does not follow anyone onto a junction it could not leave', () => {
+    const base = createCityNetwork(createCityPlan('gap', 'hongkong'));
+    const network = { ...base, requestGreen() {}, lightState: () => 'green' };
+    const lane = base.segment('lane/0/0/+z/0'), out = base.segment(base.segment(lane.next[0]).next[0]);
+    const { car, planner } = begin(network, { ...lane.points[2], speed: 12 });
+    const other = { ...car.state, z: out.points[0].z + 3, speed: 0 };
+    for (let n = 0; n < 60 * 25; n++) car.step(planner.update(DT, n * DT, car.state, [other]), DT);
+    expect(car.state.speed).toBe(0);
+    expect(car.state.z + 2.15).toBeLessThan(lane.points.at(-1).z);
+    expect(car.state.z + 2.15).toBeGreaterThan(lane.points.at(-1).z - 5);
+  });
+
+  test.each(['hongkong', 'newyork'])('switched on in 200 awkward places in %s, it is back in a lane within 15s', style => {
+    const network = createCityNetwork(createCityPlan('awkward', style)), rng = makeRng(`awkward/${style}`);
+    const slow = [];
+    for (let k = 0; k < 200; k++) {
+      const i = Math.floor(rng() * 9) - 4, j = Math.floor(rng() * 9) - 4, { streetX, junction } = createCityPlan('awkward', style);
+      const street = streetX(i), a = junction(i, j), b = junction(i, j + 1);
+      // Anywhere from one pavement to the other, on the street or its junctions, facing
+      // anywhere, up to 60km/h along the street but not flying off it sideways.
+      const pose = {
+        x: street.centre + (rng() * 2 - 1) * (street.halfWidth + 3), z: a.z + rng() * (b.z - a.z),
+        heading: (rng() * 2 - 1) * Math.PI, speed: rng() < 0.4 ? 0 : rng() * 60 / 3.6,
+      };
+      pose.speed = Math.min(pose.speed, Math.max(4, 5 / Math.abs(Math.sin(pose.heading))));
+      const { car, planner } = begin(network, pose, k);
+      // Time standing at a red light doesn't count. Back means the whole car is between the lines, and stays so.
+      let back = null, clock = 0, last = pose, jumped = false;
+      for (let n = 0; n < 60 * 60 && (back === null || clock < back + 3); n++) {
+        car.step(planner.update(DT, 100 * k + n * DT, car.state, []), DT);
+        const s = car.state, spot = network.nearest(s.x, s.z, s.heading), seg = network.segment(spot.id);
+        jumped ||= Math.hypot(s.x - last.x, s.z - last.z) > 0.5;
+        last = { x: s.x, z: s.z };
+        const p = seg.points[Math.min(seg.points.length - 1, Math.round(spot.s / seg.length * (seg.points.length - 1)))];
+        const good = Math.abs(spot.offset) < 0.7 && Math.abs(wrap(s.heading - p.heading)) < 0.15;
+        if (planner.reason !== 'Waiting at a light') clock += DT;
+        if (!good) back = null; else back ??= clock;
+      }
+      expect(jumped).toBe(false);
+      if (back === null || back > 15) slow.push({ k, back, pose });
+    }
+    expect(slow).toEqual([]);
+  });
+
+  test('switched on in a lane at speed, it simply carries on', () => {
+    const network = createCityNetwork(createCityPlan('smooth', 'hongkong'));
+    const lane = network.segment('lane/0/1/+z/0'), p = lane.points[5];
+    const { car, planner } = begin(network, { x: p.x + 0.7, z: p.z, heading: 0.05, speed: 13 });
+    let most = 0, last = car.state.heading;
+    for (let n = 0; n < 60 * 3; n++) {
+      car.step(planner.update(DT, n * DT, car.state, []), DT);
+      most = Math.max(most, Math.abs(wrap(car.state.heading - last)) / DT * car.state.speed);
+      last = car.state.heading;
+    }
+    expect(most).toBeLessThan(2);
+  });
+
+  test('says when it is stuck: pushing, but going nowhere for 10 seconds', () => {
+    const network = createCityNetwork(createCityPlan('stuck', 'hongkong'));
+    const { car, planner } = begin(network, network.segment('lane/0/0/+z/0').points[3]);
+    const held = { ...car.state };
+    let since = null;
+    for (let n = 0; n < 60 * 60 && since === null; n++) { planner.update(DT, n * DT, held, []); if (planner.stuck) since = n * DT; }
+    expect(since).toBeGreaterThan(9.5);
+    expect(since).toBeLessThan(45); // a red light first, at worst
+  });
+
+  test('slows for bends in a road without junctions or lights, and keeps to its lane', () => {
+    // One lane, 1200m, straight and then winding with a radius of about 30m at the tightest.
+    const points = [], heading = s => (s < 150 ? 0 : 0.9 * Math.sin((s - 150) / 27) * Math.min(1, (s - 150) / 60));
+    let x = 0, z = 0;
+    for (let s = 0; s <= 1200; s++) {
+      points.push({ x, y: 0, z, heading: heading(s), s });
+      x += Math.sin(heading(s + 0.5)); z += Math.cos(heading(s + 0.5));
+    }
+    const end = points[1200], flat = n => ({ x: end.x + Math.sin(end.heading) * n, y: 0, z: end.z + Math.cos(end.heading) * n, heading: end.heading });
+    const straight = (from, length) => Array.from({ length: length + 1 }, (_, n) => ({ ...flat(from + n), s: n }));
+    const road = { id: 'road', kind: 'lane', turn: 'straight', length: 1200, limit: 18, beside: { left: null, right: null }, light: null, next: ['gap'], points };
+    const gap = { ...road, id: 'gap', kind: 'junction', length: 20, next: ['rest'], points: straight(0, 20) };
+    const rest = { ...road, id: 'rest', length: 600, next: ['gap'], points: straight(20, 600) };
+    const all = { road, gap, rest };
+    const nearest = (px, pz) => {
+      let best = Infinity, found;
+      for (const seg of [road, gap, rest]) for (const p of seg.points) {
+        const dx = px - p.x, dz = pz - p.z, d = dx * dx + dz * dz;
+        if (d < best) { best = d; found = { id: seg.id, s: p.s, offset: -(dx * Math.cos(p.heading) - dz * Math.sin(p.heading)) }; }
+      }
+      return found;
+    };
+    const network = { segment: id => all[id], nearest, lightState: () => 'green', requestGreen() {} };
+    const car = createCar(), planner = createPlanner(network, { seed: 1 }), state = car.state;
+    car.reset({ ...points[5] });
+    planner.engage(state);
+    let before = state.heading, was = 0, sideways = 0, brake = 0, offset = 0, slowest = Infinity, fastest = 0, said = false;
+    for (let n = 0; n < 60 * 200 && state.z < points[1150].z; n++) {
+      car.step(planner.update(DT, n * DT, state, []), DT);
+      const spot = nearest(state.x, state.z);
+      sideways = Math.max(sideways, Math.abs(state.speed * (state.heading - before) / DT));
+      brake = Math.max(brake, (was - state.speed) / DT);
+      offset = Math.max(offset, Math.abs(spot.offset));
+      if (spot.s < 150) fastest = Math.max(fastest, state.speed); else slowest = Math.min(slowest, state.speed);
+      said ||= planner.reason === 'Slowing for a bend';
+      before = state.heading; was = state.speed;
+    }
+    expect(state.z).toBeGreaterThanOrEqual(points[1150].z);
+    expect(fastest).toBeGreaterThan(12);
+    expect(slowest).toBeGreaterThan(5);
+    expect(sideways).toBeLessThan(2.5);
+    expect(brake).toBeLessThan(2.5);
+    expect(offset).toBeLessThan(0.35);
+    expect(said).toBe(true);
+  });
+});

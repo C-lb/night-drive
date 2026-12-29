@@ -411,6 +411,19 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
         }
       });
 
+      test('a request without a proper time is ignored, and later ones still work', () => {
+        for (const bad of [NaN, undefined, Infinity, -Infinity]) {
+          const network = createCityNetwork(createCityPlan('one', styleId));
+          const fresh = createCityNetwork(createCityPlan('one', styleId));
+          const { id } = servedLights('one')[0];
+          const at = range(5, 60).find(t => fresh.lightState(id, t + 10) === 'red');
+          network.requestGreen(id, 10, bad);
+          for (let t = 0; t < 48; t += 1) expect(network.lightState(id, t)).toBe(fresh.lightState(id, t));
+          network.requestGreen(id, 10, at);
+          expect(network.lightState(id, at + 10), `after ${bad}`).toBe('green');
+        }
+      });
+
       test('reading another time, past or future, never disturbs the present', () => {
         const network = createCityNetwork(createCityPlan('one', styleId)), rng = makeRng('scan');
         for (const [n, { i, j, id }] of servedLights('one').entries()) {
