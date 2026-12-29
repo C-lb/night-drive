@@ -57,7 +57,7 @@ Scoring, damage, pedestrians, multiplayer, mobile, a WebGL fallback, visuals tha
 - **Empty streets (default):** no moving traffic, but the city looks lived in: lit shops and windows, parked cars, signs, steam. Traffic lights mostly turn green as you come up to them, so you still stop now and then. A "Light traffic" setting adds other cars.
 - **FSD on (default):** the car drives itself. It keeps its lane, obeys limits and traffic lights, and keeps a gap. After 25 to 60 seconds of going straight on it picks a turn it can make, signals at least 3 seconds before slowing, turns at 15 to 25km/h, and the blinker cancels once it is straight again.
 - **Taking over:** F switches FSD on and off. Steering or braking also switches it off, with a soft chime. Switching it on brings the car smoothly back to the nearest lane from wherever it is.
-- **Speeds:** city 50km/h with 60 on avenues; roadtrip 80 to 100km/h.
+- **Speeds:** city 50km/h with 60 on avenues; roadtrip 50 to 100km/h by the bend.
 - **Comfort limits for FSD:** acceleration up to 2 m/s², braking up to 2.5 m/s² outside emergencies, sideways up to 2.5 m/s².
 - **Stuck or off the road:** R puts the car back in the nearest lane. In FSD this happens by itself after 10 seconds stopped with nothing in the way.
 
@@ -100,7 +100,21 @@ An endless seeded grid, built in blocks around the car and dropped behind it. Bl
 
 ## The roadtrip
 
-One endless road through changing country, each part in the spirit of somewhere real: a Californian coast road with sea cliffs, a Japanese mountain pass with cedar woods, guard rails and small towns, terraced hills and karst peaks as in southern China, and red desert. They blend over a few hundred metres each, and other traffic is off by default here too. It starts in late afternoon and runs slowly through sunset, night and dawn, one full cycle every 20 minutes; T holds or releases the time. Every 2 to 4 minutes there is a junction where the car signals and turns onto another road. It also overtakes slower traffic, signalling both ways. Lit farmhouses, petrol stations, road signs, power lines, distant towns after dark.
+**Added by Caleb on 29 Dec:** national parks like Banff, or anywhere with a good mix of straight and winding roads.
+
+One endless road through changing country, each part in the spirit of somewhere real, in this order of building:
+
+| Landscape | Road and look |
+|---|---|
+| Rockies park (Banff, first and the default start) | Long valley straights with huge snow-capped peaks ahead, then sweeping bends beside turquoise lakes and rivers; spruce forest, wildlife crossings over the road, stars and a faint aurora at night |
+| Coast | A Californian cliff road: constant bends, sea on one side, arched bridges |
+| Desert | Red rock towers, dead-straight kilometres, then a canyon of bends |
+| Mountain pass | Japanese: hairpins, cedars, guard rails, small lit towns, tunnels |
+| Karst | Southern China: terraced hills, steep green peaks, river mist |
+
+**Road rhythm:** straights of 0.6 to 2.5km alternate with winding stretches of 1 to 3km, about half the distance each. Straights run at 90 to 100km/h, winding parts at 50 to 80, and FSD slows smoothly for each bend. Peaks and other landmarks are placed to stand at the end of straights. Driving side follows the landscape's country and changes only at a junction, where the road itself crosses over. The start screen can begin in any landscape, and stay in it or travel through all.
+
+They blend over a few hundred metres each, and other traffic is off by default here too. It starts in late afternoon and runs slowly through sunset, night and dawn, one full cycle every 20 minutes; T holds or releases the time. Every 2 to 4 minutes there is a junction where the car signals and turns onto another road. It also overtakes slower traffic, signalling both ways. Lit farmhouses, petrol stations, road signs, power lines, distant towns after dark.
 
 ## Music
 
@@ -215,6 +229,7 @@ After Task 5 is approved with Hong Kong. One commit and review per city: Tokyo, 
 
 **Files:** `src/drive/tripPlan.js`, `src/drive/tripNetwork.js`, `src/drive/land.js`; tests.
 
+- [ ] The road rhythm above, tested over 100km on 20 seeds: share of straight and winding, lengths, bend speeds within the comfort limits.
 - [ ] An endless road as a `Network`, with junctions every 2 to 4 minutes, overtaking lanes, and `heightAt(x, z)`. Tests as in Task 1, plus gradient under 7%, no self-crossing without a junction, and the planner's 30-minute test with overtaking.
 - [ ] Commit.
 
@@ -222,7 +237,7 @@ After Task 5 is approved with Hong Kong. One commit and review per city: Tokyo, 
 
 **Files:** `src/render/trip/*`, wiring.
 
-- [ ] Four landscapes, the day cycle, traffic, roadside details, T to hold the time. Switching between City and Roadtrip from the start screen.
+- [ ] Rockies park first, finished and approved, then the other four landscapes, one commit and review each. The day cycle, traffic, roadside details, T to hold the time. Switching between City and Roadtrip from the start screen.
 - [ ] Commit per part.
 
 ### Task 8: Inside view
