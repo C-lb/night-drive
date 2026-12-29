@@ -66,7 +66,7 @@ export function takenOverhead(plan, i, j, look) {
 }
 
 function railway(plan, i, j, look, content, road, { rng }) {
-  const { deck, width, every } = look.overhead.railway, { street, length } = road;
+  const { deck, width, every, washes } = look.overhead.railway, wash = washes[Math.floor(rng() * washes.length)], { street, length } = road;
   const start = !hasRailway(plan, i, j - 1, look), end = !hasRailway(plan, i, j + 1, look);
   const box = (kind, colour, x, y, z, sx, sy, sz) => content.box(kind, colour, x, y, z, sx, sy, sz);
   // The deck: a slab on two girders, with walls at its sides
@@ -87,11 +87,15 @@ function railway(plan, i, j, look, content, road, { rng }) {
       box(KIND.concrete, PALE, side * foot, RAISED + (deck - 0.9) / 2, z, 0.95, deck - 0.9, 1.15);
       box(KIND.plain, 0xc9a21c, side * foot, RAISED + 0.75, z, 0.97, 0.12, 1.17);
     }
+    // A line of coloured light under each beam, and the same colour washing over the deck
+    const colour = wash[k % wash.length];
+    box(KIND.edge, colour, 0, deck - 0.93, z, foot * 2 - 1.4, 0.06, 0.09);
+    content.lights.push({ x: 0, y: deck - 1.8, z, colour, power: 17, yaw: 0, wide: true });
     if (k < n) {
       const m = z + (road.to - road.from) / n / 2;
       for (const side of [-1, 1]) {
         box(KIND.tube, 0xeaf6ff, side * width * 0.42, deck + 0.68, m, 0.14, 0.08, 2.4);
-        content.lights.push({ x: side * width * 0.4, y: deck - 0.6, z: m, colour: 0xe2f0ff, power: 13, yaw: 0, wide: true });
+        content.lights.push({ x: side * width * 0.4, y: deck - 0.6, z: m, colour: 0xe2f0ff, power: 5, yaw: 0, wide: true });
       }
     }
   }

@@ -2,15 +2,17 @@
 //
 //   mirror   the city upside down, for the wet road (mirror.js)
 //   scene    light, and how far each pixel moved since the last frame
+//   corners  the soft dark where surfaces meet
 //   steady   blends in the frames before, which smooths edges and grain
 //   bloom    the glow round bright things: ever smaller copies, added up again
 //   finish   tone mapping, a little colour grading, a vignette, and grain against banding
 
-import { HalfFloatType, LinearFilter, LinearSRGBColorSpace, Matrix4, NoToneMapping, NodeMaterial, QuadMesh, RenderTarget, RGFormat, Vector2 } from 'three/webgpu';
-import { Fn, abs, agxToneMapping, dot, interleavedGradientNoise, max, min, mix, mrt, output, sRGBTransferOETF, saturate, screenCoordinate, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { DepthTexture, HalfFloatType, LinearFilter, LinearSRGBColorSpace, Matrix4, NoToneMapping, NodeMaterial, QuadMesh, RenderTarget, RGFormat, Vector2, Vector4 } from 'three/webgpu';
+import { Fn, If, abs, agxToneMapping, cos, cross, float, normalize, select, sin, dot, interleavedGradientNoise, max, min, mix, mrt, output, sRGBTransferOETF, saturate, screenCoordinate, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
-const BLOOM = { strength: 0.085, threshold: 0.85, most: 16, wide: 0.72 };
+const BLOOM = { strength: 0.115, threshold: 0.85, most: 16, wide: 0.72 };
 const GRADE = { exposure: 1.25, contrast: 1.16, saturation: 1.32, vignette: 0.24 };
+const CORNERS = { reach: 1.5, looks: 8, strength: 2.1 }; // metres
 const JITTERS = 16;
 const luminance = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
 
@@ -36,12 +38,35 @@ export function createPost(renderer, scene, camera, shading, mirror) {
   Object.assign(renderer, { toneMapping: NoToneMapping, outputColorSpace: LinearSRGBColorSpace });
   const sceneMrt = mrt({ output, velocity: shading.motion });
   const drawn = target('scene', { depthBuffer: true, count: 2 });
+  drawn.depthTexture = new DepthTexture(2, 2);
   drawn.textures[0].name = 'output';
   Object.assign(drawn.textures[1], { name: 'velocity', format: RGFormat });
+  const cornered = target('corners');
   const history = [target('steady a'), target('steady b')], levels = Array.from({ length: 6 }, (_, n) => ({ down: target(`down ${n}`), up: target(`up ${n}`) }));
 
+  // ---- Corners ----
+  const light = texture(drawn.textures[0]), depth = texture(drawn.depthTexture), lens = uniform(new Vector4()), turn = uniform(0), dark = uniform(1); // lens: half width and height at 1 m, near, far
+  const corners = pass('corners', () => {
+    const at = uv(), farAt = q => lens.z.mul(lens.w).div(lens.w.sub(depth.sample(q).level(0).x.mul(lens.w.sub(lens.z))));
+    const placeAt = q => { const z = farAt(q).toVar(); return vec3(q.x.mul(2).sub(1).mul(lens.x).mul(z), q.y.mul(-2).add(1).mul(lens.y).mul(z), z.negate()); };
+    const here = light.sample(at).level(0).toVar(), p = placeAt(at).toVar(), far = p.z.negate(), open = float(0).toVar();
+    If(far.lessThan(150), () => {
+      const nearer = (a, b) => select(abs(a.z).lessThan(abs(b.z)), a, b), dx = vec2(texel.x, 0), dy = vec2(0, texel.y);
+      const across = nearer(placeAt(at.add(dx)).sub(p).toVar(), p.sub(placeAt(at.sub(dx))).toVar()).toVar(), down = nearer(placeAt(at.add(dy)).sub(p).toVar(), p.sub(placeAt(at.sub(dy))).toVar()).toVar();
+      const n = normalize(cross(down, across)).toVar(), wide = min(float(CORNERS.reach).div(far.mul(lens.y).mul(2)), 0.16), spin = interleavedGradientNoise(screenCoordinate.xy.add(turn.mul(5.588238))).mul(6.2832).toVar();
+      for (let k = 0; k < CORNERS.looks; k++) {
+        const r = Math.sqrt((k + 0.5) / CORNERS.looks), angle = spin.add(k * 2.39996), q = at.add(vec2(cos(angle).mul(texel.x.div(texel.y)), sin(angle)).mul(wide.mul(r)));
+        const v = placeAt(q).sub(p).toVar(), d = v.dot(v).toVar();
+        open.addAssign(v.dot(n).sub(far.mul(0.0025).add(0.015)).max(0).div(d.add(0.08)).mul(saturate(float(1).sub(d.div(CORNERS.reach ** 2 * 1.6)))));
+      }
+    });
+    // Lamps and signs shine whatever stands near them.
+    const kept = saturate(luminance(here.rgb).sub(0.35).mul(1.6)), shade = open.mul(CORNERS.strength / CORNERS.looks).oneMinus().max(0.25);
+    return vec4(here.rgb.mul(mix(mix(1, shade, dark), 1, kept)), 1);
+  });
+
   // ---- Steady ----
-  const now = texture(drawn.textures[0]), moved = texture(drawn.textures[1]), past = texture(history[0].texture), texel = uniform(new Vector2()), fresh = uniform(1);
+  const now = texture(cornered.texture), moved = texture(drawn.textures[1]), past = texture(history[0].texture), texel = uniform(new Vector2()), fresh = uniform(1);
   const squash = c => c.div(luminance(c).add(1)), expand = c => c.div(luminance(c).oneMinus().max(0.02));
   const toY = c => vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25)));
   const toRgb = c => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z));
@@ -112,14 +137,14 @@ export function createPost(renderer, scene, camera, shading, mirror) {
     if (nw === w && nh === h) return;
     [w, h] = [nw, nh];
     drawn.setSize(w, h);
-    for (const t of history) t.setSize(w, h);
+    for (const t of [cornered, ...history]) t.setSize(w, h);
     levels.forEach(({ down: d, up: s }, n) => { const lw = Math.max(1, w >> n + 1), lh = Math.max(1, h >> n + 1); d.setSize(lw, lh); s.setSize(lw, lh); });
     texel.value.set(1 / w, 1 / h);
     cut = true;
   }
 
   return {
-    fade, exposure, strength, targets: { drawn, history, levels },
+    fade, dark, exposure, strength, targets: { drawn, history, levels },
     // The next frame starts afresh, for when the camera has jumped
     cut() { cut = true; },
     // `moved`: how far the origin went, so that the last frame can still be used
@@ -156,6 +181,11 @@ export function createPost(renderer, scene, camera, shading, mirror) {
       camera.projectionMatrix.copy(plain);
       camera.projectionMatrixInverse.copy(plain).invert();
 
+      lens.value.set(1 / plain.elements[0], 1 / plain.elements[5], camera.near, camera.far);
+      turn.value = frame % 64;
+      renderer.setRenderTarget(cornered);
+      corners.render(renderer);
+
       const next = history[ping], last = history[ping ^= 1];
       past.value = last.texture;
       fresh.value = cut ? 1 : 0;
@@ -188,7 +218,7 @@ export function createPost(renderer, scene, camera, shading, mirror) {
       frame++;
     },
     dispose() {
-      for (const t of [drawn, ...history, ...levels.flatMap(l => [l.down, l.up])]) t.dispose();
+      for (const t of [drawn, cornered, ...history, ...levels.flatMap(l => [l.down, l.up])]) t.dispose();
     },
   };
 }

@@ -72,10 +72,10 @@ export function createShading({ look, light, noise, around }) {
   const throughAir = Fn(([colour, p, share]) => {
     const to = p.sub(cameraPosition).toVar(), far = to.length().toVar(), dir = to.div(far).toVar();
     const clear = exp(far.mul(u.haze).negate().mul(far.mul(u.haze).mul(0.55).add(0.75))).toVar();
-    const reach = far.min(90), step1 = reach.mul(grain.mul(0.5)), step2 = reach.mul(grain.mul(0.5).add(0.5));
-    const caught = lightAt(cameraPosition.add(dir.mul(step1))).add(lightAt(cameraPosition.add(dir.mul(step2)))).mul(0.5);
+    const reach = far.min(100), caughtAt = n => lightAt(cameraPosition.add(dir.mul(reach.mul(grain.add(n).div(3)))));
+    const caught = caughtAt(0).add(caughtAt(1)).add(caughtAt(2)).div(3);
     const air = airColour(dir).toVar();
-    const seen = mix(air, colour, clear).add(caught.min(vec3(2)).mul(reach.mul(0.00085)).mul(u.inscatter));
+    const seen = mix(air, colour, clear).add(caught.min(vec3(2)).mul(reach.mul(0.0024)).mul(u.inscatter));
     return mix(air, seen, share);
   });
 

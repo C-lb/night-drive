@@ -90,7 +90,7 @@ export const hongkong = {
 
   // What crosses above the road
   overhead: {
-    railway: { districts: ['elevated'], deck: 6.9, width: 8.6, every: 13 },
+    railway: { districts: ['elevated'], deck: 6.9, width: 8.6, every: 13, washes: [[0x18d8ff, 0xff2fa0], [0xff3fa0, 0x7a4dff], [0x20ffb0, 0x20b8ff], [0xffa030, 0xff3a50]] },
     footbridge: { share: 0.3, on: 'avenue', deck: 6, width: 3.4 },
   },
 
