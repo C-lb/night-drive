@@ -13,10 +13,12 @@
 //   wheelSpin  how far the wheels have rolled, in radians
 //   brake      0..1, for the brake lights: anything above 0.01 lights them
 //
-// THE BRAKE PEDAL stops the car and holds it for as long as it is down. Pressed
-// again at a standstill, after being up for a moment, it backs the car up, until
-// the car stands still with it released. So self-driving, which holds the pedal
-// at a light, never rolls back.
+// THE BRAKE PEDAL stops the car and holds it for as long as it is down. Driven by
+// hand, pressed again at a standstill after being up for a moment, it backs the
+// car up, until the car stands still with it released. That is only a guess at
+// what the driver means, so self-driving never leaves it to that: it always puts
+// `reverse` in the controls, and then the car goes by it. False, and no brake ever
+// backs it up. True, and the brake backs it up once it has stopped.
 
 export const LENGTH = 4.3, WIDTH = 1.8, WHEEL_RADIUS = 0.33;
 export const AXLE = 1.3;      // metres from the middle to either axle
@@ -29,7 +31,7 @@ const POWER = 72;             // and at speed, this over the speed
 const BRAKES = 8;             // m/s² at full brake
 const ROLLING = 0.35, AIR = 0.0009; // drag: at any real speed, and per (m/s)²
 const REVERSE_PULL = 2, REVERSE_SPEED = 4;
-export const PEDAL_UP = 0.2;   // seconds of standing with the brake up before it can mean reverse
+const PEDAL_UP = 0.2;   // seconds of standing with the brake up before it can mean reverse
 export const PEDAL_LAG = 0.12; // seconds for the car to answer the pedals
 
 // Steering
@@ -85,12 +87,13 @@ export function createCar(heightAt = () => 0) {
   }
 
   // Hills don't change how it pulls or brakes: it holds what the pedals ask for.
-  function advance(throttle, brake, steer, dt) {
+  function advance(throttle, brake, steer, reverse, dt) {
     const v = state.speed, standing = Math.abs(v) < 0.004;
     const pressed = brake > 0.01;
     if (standing && pressed && rested >= PEDAL_UP && throttle === 0) backing = true;
     if (backing && ((standing && !pressed) || v > 0.05)) backing = false;
     rested = standing && !pressed ? rested + dt : 0;
+    if (reverse !== null) backing = reverse && pressed && v < 0.05;
 
     let asked = throttle * (v < 0 ? BRAKES / 2 : pull(v));
     if (backing) asked -= brake * REVERSE_PULL * clamp((v + REVERSE_SPEED) * 2, 0, 1);
@@ -135,7 +138,8 @@ export function createCar(heightAt = () => 0) {
   function step(controls, dt) {
     const throttle = number(controls.throttle, 0, 1), brake = number(controls.brake, 0, 1);
     const steer = number(controls.steer, -1, 1), parts = Math.ceil(dt / STEP - 1e-6);
-    for (let n = 0; n < parts; n++) advance(throttle, brake, steer, dt / parts);
+    const reverse = typeof controls.reverse === 'boolean' ? controls.reverse : null;
+    for (let n = 0; n < parts; n++) advance(throttle, brake, steer, reverse, dt / parts);
     state.indicator = controls.indicator ?? null;
     standOnGround();
   }

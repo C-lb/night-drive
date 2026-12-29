@@ -242,7 +242,7 @@ describe('planner', () => {
 
   // Anywhere in a lane, pointing roughly along it: someone has been steering by hand.
   // Only a car that is already on its way over the edge of it, at 30km/h or more,
-  // may brake hard, and then it says that.
+  // may brake hard, 5.1 at most so far, and then it says that.
   const HANDED_OVER = [0, 1.2, -1.2].flatMap(left => [0, 0.15, -0.15, 0.3, -0.3].map(off => [left, off]));
   const goingOver = (speed, left, off, said) => left * off > 0 && speed * Math.sin(Math.abs(off)) > 2.3
     && said.every(name => name === 'off the road' || name === 'leaving its lane');
@@ -257,10 +257,79 @@ describe('planner', () => {
       time = redFor(network, light, 12, time + 20);
       const seen = switchOn(network, id, d, { speed, left, off, time });
       // It may already have been stopping harder than it would itself; no more than a little on top.
-      if (seen.back < -0.02 || (seen.brake > 2.55 && !goingOver(speed, left, off, seen.said)) || seen.red || seen.nose > 0) wrong.push([id, d, +speed.toFixed(1), left, off, 'brake', +seen.brake.toFixed(2), 'back', +seen.back.toFixed(2), 'red', seen.red, 'nose', +seen.nose.toFixed(2), seen.said].join(' '));
+      if (seen.back < -0.02 || seen.brake > (goingOver(speed, left, off, seen.said) ? 5.3 : 2.55) || seen.red || seen.nose > 0) wrong.push([id, d, +speed.toFixed(1), left, off, 'brake', +seen.brake.toFixed(2), 'back', +seen.back.toFixed(2), 'red', seen.red, 'nose', +seen.nose.toFixed(2), seen.said].join(' '));
     }
     expect(count).toBeGreaterThan(400);
     expect(wrong.slice(0, 12), `${wrong.length} of ${count}`).toEqual([]);
+  });
+
+  // Metres it goes backwards until the light changes, driven by `planner`.
+  const backUntilGreen = (network, light, car, planner, time, others = []) => {
+    const from = { ...car.state };
+    let back = 0;
+    for (let n = 0; network.lightState(light, time + n * DT) === 'red'; n++) {
+      car.step(planner.update(DT, time + n * DT, car.state, others), DT);
+      back = Math.max(back, -(car.state.x - from.x) * Math.sin(from.heading) - (car.state.z - from.z) * Math.cos(from.heading));
+    }
+    return back;
+  };
+  const RESTING = { throttle: 0, brake: 0, steer: 0 };
+
+  test.each(['hongkong', 'newyork', 'tokyo', 'chongqing', 'sanfrancisco'])('switched on at a red in %s after a rest with the foot off the brake, it stays where it is', style => {
+    const { network } = city('rest', style), lane = network.segment('lane/0/1/+z/0'), p = lane.points[0], wrong = [];
+    let time = 0, count = 0;
+    for (const metres of [-2, -1.5, -1, -0.5, 0, 0.3, 0.6, 0.8, 0.95, 1.2, 1.5]) for (const [left, off] of [[0, 0], [1, 0.1], [-1, 0.2], [1.2, -0.3]]) for (const seconds of [0, 0.3, 1]) {
+      for (time += 5; network.lightState(lane.light, time) !== 'green'; time += 0.5);
+      for (; network.lightState(lane.light, time) !== 'red'; time += 0.1);
+      const s = lane.length - LENGTH / 2 - metres, { car, planner } = begin(network, { x: p.x + left, z: p.z + s, heading: off });
+      car.reset({ x: p.x + left, z: p.z + s, heading: off });
+      car.step(RESTING, seconds);
+      const back = backUntilGreen(network, lane.light, car, planner, time);
+      count++;
+      if (back > 0.001) wrong.push(`${metres}m ${left} ${off}, rested ${seconds}s: ${back.toFixed(2)}m back`);
+    }
+    expect(wrong.slice(0, 8), `${wrong.length} of ${count}`).toEqual([]);
+  });
+
+  test('switched off at a red where it stopped itself, and on again, it stays; behind another car too', () => {
+    const { network } = city('rest', 'newyork'), lane = network.segment('lane/0/1/+z/0'), p = lane.points[0];
+    for (const ahead of [null, 5, 20]) {
+      let time = 100;
+      for (; network.lightState(lane.light, time) !== 'green'; time += 0.5);
+      for (; network.lightState(lane.light, time) !== 'red'; time += 0.1);
+      const others = ahead === null ? [] : [{ x: p.x, z: p.z + lane.length - LENGTH / 2 - ahead, heading: 0, speed: 0 }];
+      const { car, planner } = begin(network, { ...lane.points[0], z: p.z + lane.length - 60, speed: 8 });
+      let t = time;
+      for (; car.state.speed > 0 || t < time + 2; t += DT) car.step(planner.update(DT, t, car.state, others), DT);
+      expect(network.lightState(lane.light, t)).toBe('red');
+      car.step(RESTING, 1);
+      planner.engage(car.state);
+      expect(backUntilGreen(network, lane.light, car, planner, t + 1, others), `car ${ahead}`).toBeLessThan(0.001);
+    }
+  });
+
+  test.each(['newyork', 'chongqing'])('pulling out of an awkward place in %s, it keeps clear of a car standing beside it', style => {
+    const { network } = city('beside', style), lane = network.segment('lane/0/1/+z/0'), p = lane.points[0], wrong = [];
+    const side = lane.beside.left ? 1 : -1, next = network.segment(lane.beside.left ?? lane.beside.right).points[0];
+    let time = 0, count = 0, moved = 0;
+    for (const metres of [5, 8.3]) for (const left of [0.3, 1.02, 1.2]) for (const off of [0.1, 0.27, 0.35]) for (const ahead of [0, 5, 7]) {
+      time = redFor(network, lane.light, 12, time + 20);
+      const z = p.z + lane.length - LENGTH / 2 - metres, pose = { x: p.x + side * left, z, heading: side * off };
+      const other = { x: next.x, z: z + ahead, heading: 0, speed: 0 };
+      if (touching(pose, other)) continue;
+      count++;
+      const { car, planner } = begin(network, pose);
+      let hit = false;
+      for (let n = 0; n < 60 * 14; n++) {
+        car.step(planner.update(DT, time + n * DT, car.state, [other]), DT);
+        hit ||= touching(car.state, other);
+      }
+      if (hit) wrong.push(`${metres}m left ${left} off ${off}, ${ahead}m ahead`);
+      if (car.state.z > z + 1) moved++;
+    }
+    expect(count).toBeGreaterThan(30);
+    expect(wrong.slice(0, 8), `${wrong.length} of ${count}`).toEqual([]);
+    expect(moved / count, `${moved} of ${count}`).toBeGreaterThan(0.5); // it isn't scared of its own shadow
   });
 
   test.each(['hongkong', 'newyork', 'tokyo', 'chongqing', 'sanfrancisco'])('nor as the light changes in %s, and once it is green it lines up', style => {

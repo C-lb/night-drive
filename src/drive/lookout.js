@@ -12,6 +12,17 @@ const ELBOW_ROOM = 0.25;     // metres to the side that still count as in the wa
 const BESIDE = 1.2, ALIKE = 0.45; // metres and radians from our way: a car this near to it is on it
 const wrap = a => (Math.abs(a) > Math.PI ? Math.atan2(Math.sin(a), Math.cos(a)) : a);
 
+// Metres between two cars, or a little less at the corners; negative if they touch.
+export function spaceBetween(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, turn = b.heading - a.heading, c = Math.abs(Math.cos(turn)), s = Math.abs(Math.sin(turn));
+  let most = -Infinity;
+  for (const { heading } of [a, b]) {
+    const sin = Math.sin(heading), cos = Math.cos(heading);
+    most = Math.max(most, Math.abs(dx * sin + dz * cos) - (LENGTH + LENGTH * c + WIDTH * s) / 2, Math.abs(dx * cos - dz * sin) - (WIDTH + LENGTH * s + WIDTH * c) / 2);
+  }
+  return most;
+}
+
 // lineAt: where along the path the next stop line is.
 export function createLookout(path) {
   const way = Array.from({ length: COUNT }, () => ({ x: 0, z: 0, heading: 0 }));

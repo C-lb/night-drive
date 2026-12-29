@@ -12,8 +12,8 @@
 // CLOCK. `time` is the one clock for reading lights and for asking for them. If
 // it starts again, make a new network and planner.
 
-import { AXLE, LENGTH, PEDAL_LAG, PEDAL_UP, STEER_LAG, WIDTH, curvatureOf, pedalsFor, steerFor } from './car.js';
-import { createJunctionWatch, createLookout } from './lookout.js';
+import { AXLE, LENGTH, PEDAL_LAG, STEER_LAG, WIDTH, curvatureOf, pedalsFor, steerFor } from './car.js';
+import { createJunctionWatch, createLookout, spaceBetween } from './lookout.js';
 import { FEEL, FIRM, createPacer, slowingDistance } from './pace.js';
 import { bendsOf, createPath } from './path.js';
 import { BACK_UP, CREEP, backing as backingBend, planRejoin, towardsLane } from './rejoin.js';
@@ -70,6 +70,8 @@ const FIRMLY = 3.2;          // m/s² sideways, at most, to stay in it
 const SLOWING = 2.2;         // m/s², down to a speed at which it can steer back
 const LEAVING_ROAD = 2;      // m/s sideways, out of its lane, that call for more than that
 const FAR_OUT = 6;           // metres, and so does being this far from any lane going its way
+const SHIFTING = 0.25;       // seconds it stands still before it backs up
+const BESIDE = 0.3;          // metres it keeps from a car next to it while lining up
 const KERB = 4.5;            // metres from the middle of the nearest lane, whichever way that goes: off the road
 const BLOCKED = 2.5;         // seconds pushing against something before it tries the other way
 const STUCK = 9.8, LOST = 28; // seconds without getting anywhere, and of trying to get back in lane
@@ -508,16 +510,43 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   // Anywhere in the lane, pointing roughly along it. Such a car can wait where it is.
   const inLane = (left, off) => Math.abs(left + AXLE * Math.sin(off)) < IN_LANE.metres && Math.abs(off) < IN_LANE.radians;
 
+  // The cars it could brush against while it lines up. One ahead in the lane itself
+  // isn't among them: it keeps its distance from that anyway.
+  function besideUs(state, others) {
+    return others.filter(o => {
+      if (o === state || Math.hypot(o.x - state.x, o.z - state.z) > 40) return false;
+      const spot = path.project(o.x, o.z, u, true);
+      return !(spot.u > u + AXLE + LENGTH && Math.abs(spot.left) < WIDTH + 0.3);
+    });
+  }
+
+  // Whether it can follow the blend without coming too near them, if they go on as
+  // they are. If one is too near already, it may not come any nearer.
+  function passesClear(from, length, v, state, beside) {
+    if (!beside.length) return true;
+    const least = beside.map(o => Math.min(BESIDE, spaceBetween(state, o) - 0.01)), pace = Math.max(v, 2);
+    for (let d = 0; d <= length; d += d < 3 ? 0.25 : 1) {
+      const p = path.at(from + d), sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+      const me = { x: p.x + AXLE * sin, z: p.z + AXLE * cos, heading: p.heading };
+      for (let n = 0; n < beside.length; n++) {
+        const o = beside[n], gone = o.speed * d / pace;
+        const them = { x: o.x + Math.sin(o.heading) * gone, z: o.z + Math.cos(o.heading) * gone, heading: o.heading };
+        if (spaceBetween(me, them) < least[n]) return false;
+      }
+    }
+    return true;
+  }
+
   // A curve from here onto the path, if there is one that is comfortable now and
   // no longer than `room`. From in the lane it may go on over the stop line: if the
   // light is red it waits there first.
-  function findBlend(state, room) {
+  function findBlend(state, room, others) {
     const rear = rearOf(state), v = Math.max(0, state.speed);
     const spot = path.project(rear.x, rear.z, u, true), off = wrap(state.heading - spot.heading);
     if (Math.abs(off) > 0.95 || Math.abs(spot.left) > 14) return false;
     const near = inLane(spot.left, off);
     if (near) room = Infinity;
-    const slope = Math.tan(off);
+    const slope = Math.tan(off), beside = others.length ? besideUs(state, others) : [];
     // In the middle of a turn the bend is there anyway. Pointing out of its lane at
     // speed, it takes a firm turn of the wheel to stay near it.
     for (const firm of near ? [false, true] : [false]) for (let length = Math.max(7, 2 * v); length < Math.min(95, room); length *= 1.2) {
@@ -532,6 +561,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       }
       const allowed = firm ? FIRMLY : near ? clamp(bend * v * v + 0.7, 1.6, 3.2) : 1.6;
       if (most > 0.17 || most * v * v > allowed || widest > Math.abs(spot.left) + 2) continue;
+      if (!passesClear(spot.u, length, v, state, beside)) continue;
       u = spot.u;
       blendCap = Math.sqrt((near ? 2.4 : 1.9) / Math.max(most, 1e-4));
       return true;
@@ -613,14 +643,14 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     if (!recovery.way) {
       takeNearest(state);
       extend();
-      if (v > -0.05 && findBlend(state, roomToLineUp(time, v))) return backInLane(v);
+      if (v > -0.05 && findBlend(state, roomToLineUp(time, v), others)) return backInLane(v);
       if (v < CREEP + 0.5 && !waits()) chooseRejoin(time, state);
     } else if (recovery.since > SECOND_THOUGHTS && recovery.backed >= recovery.way.back) chooseRejoin(time, state);
     extend();
     const backing = recovery.way && recovery.backed < recovery.way.back;
     const room = roomToLineUp(time, v);
     if (recovery.way && !backing && room < 1 && recovery.since > 1) chooseRejoin(time, state); // a light has changed
-    if (!backing && v > -0.05 && findBlend(state, room)) return backInLane(v);
+    if (!backing && v > -0.05 && findBlend(state, room, others)) return backInLane(v);
     const spot = whereabouts(state);
     u = spot.u;
     reason = 'Getting back in lane';
@@ -638,8 +668,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (inTheWay(state, others, false) || recovery.blocked > BLOCKED) { recovery.way = { back: 0, wheel: 0 }; recovery.blocked = 0; }
       const steer = steerFor(backingBend(recovery.way.wheel, spot.left, spot.off), 0);
       recovery.up += dt;
-      const pressed = v < -0.02 || recovery.up > PEDAL_UP + 0.05; // it has to come up before it means reverse
-      return { throttle: 0, brake: pressed ? clamp((BACK_UP + v) * 1.5, 0.02, 1) : 0, steer };
+      const pressed = v < -0.02 || recovery.up > SHIFTING;
+      return { throttle: 0, brake: pressed ? clamp((BACK_UP + v) * 1.5, 0.02, 1) : 0, steer, reverse: true };
     }
     recovery.up = 0;
     const bend = towardsLane(spot.left, spot.off);
@@ -854,7 +884,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     out ??= mode === 'recover' ? recover(dt, time, state, others) : follow(dt, time, state, others);
     out ??= { throttle: 0, brake: 0.5, steer: 0 };
     mindProgress(dt, state, mode === 'recover' ? Math.abs(state.speed) > 0.3 || out.brake !== 0.3 : out.throttle > 0);
-    return { throttle: out.throttle, brake: out.brake, steer: out.steer, indicator };
+    // Said every time: a brake that is only holding must never be taken for reverse.
+    return { throttle: out.throttle, brake: out.brake, steer: out.steer, indicator, reverse: out.reverse === true };
   }
 
   return {

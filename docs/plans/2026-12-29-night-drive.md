@@ -165,7 +165,7 @@ Network  {start(): {id, s}, segment(id): Segment, nearest(x, z, heading?): {id, 
           lightState(lightId, time): 'green' | 'amber' | 'red',            // only reads: asking about any time changes nothing
           requestGreen(lightId, eta, time): void}                          // the player's car asks once per light, as it passes the stop line before
 CarState {x, y, z, heading, pitch, roll, speed, steer, wheelSpin, brake, indicator: 'left'|'right'|null}
-Controls {throttle: 0..1, brake: 0..1, steer: -1..1 (positive is right), indicator}
+Controls {throttle: 0..1, brake: 0..1, steer: -1..1 (positive is right), indicator, reverse?: the planner always gives it; the car then backs up only if it is true}
 ```
 
 Segment ids carry their grid or section coordinates, so any segment can be rebuilt from the seed without neighbours being loaded.

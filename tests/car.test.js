@@ -63,6 +63,30 @@ describe('car', () => {
     expect(car.state.z).toBe(z);
   });
 
+  test('told not to reverse, no brake ever backs it up, whatever came before', () => {
+    const car = at(0);
+    drive(car, 1);
+    for (const brake of [0.02, 0.3, 1, 0, 0.005, 0.3]) drive(car, 5, { brake, reverse: false });
+    expect(car.state).toMatchObject({ z: 0, speed: 0, brake: 0.3 });
+    // Taken over while it is backing up by hand, the brake stops it and holds it.
+    drive(car, 2, { brake: 1 });
+    drive(car, 1);
+    drive(car, 2, { brake: 1 });
+    expect(car.state.speed).toBeLessThan(-1);
+    drive(car, 3, { brake: 0.3, reverse: false });
+    const { z } = car.state;
+    drive(car, 30, { brake: 0.3, reverse: false });
+    expect(car.state).toMatchObject({ z, speed: 0 });
+  });
+
+  test('told to reverse, the brake pedal backs it up, once it has stopped', () => {
+    const car = at(5);
+    drive(car, 0.5, { brake: 0.5, reverse: true });
+    expect(car.state.speed).toBeGreaterThan(0);
+    expect(car.state.speed).toBeLessThan(4);
+    expect(drive(car, 4, { brake: 0.5, reverse: true }).speed).toBeLessThan(-1);
+  });
+
   test('backs up when the brake is pressed again after stopping, and stops on the throttle', () => {
     const car = at(5);
     drive(car, 3, { brake: 1 });
