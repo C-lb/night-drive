@@ -113,7 +113,9 @@ export function createVehicles(shading, livery, { room = 260 } = {}) {
     If(is(PART.sign), () => { colour.assign(vec3(1, 0.75, 0.4).mul(step(0.5, lights).mul(2.5)).add(vec3(0.5).mul(lit))); });
     return colour;
   });
-  const place = turn(leaning(local, attribute('lean', 'vec2')), a.w, float(0)).add(a.xyz), material = shading.material('vehicles', { position: place, shade, share: flat(lid.w) }), casting = shading.caster(place);
+  // lean: up to the left and ahead, then metres gone ahead and radians turned since the last frame
+  const lean = attribute('lean', 'vec4'), stood = leaning(local, lean.xy), place = turn(stood, a.w, float(0)).add(a.xyz), was = turn(stood, a.w.sub(lean.w), float(0)).add(a.xyz).sub(vec3(a.w.sin(), 0, a.w.cos()).mul(lean.z));
+  const material = shading.material('vehicles', { position: place, moved: was, shade, share: flat(lid.w) }), casting = shading.caster(place);
   const kinds = Object.keys(CARS), pools = {}, meshes = [], casters = [];
   for (const kind of kinds) {
     const { position, normal, part: ids } = shapeOf(kind), geometry = new InstancedBufferGeometry();
@@ -125,7 +127,7 @@ export function createVehicles(shading, livery, { room = 260 } = {}) {
     pools[kind].lid = new InstancedBufferAttribute(new Uint8Array(room * 4), 4, true).setUsage(DynamicDrawUsage);
     geometry.setAttribute('dress', pools[kind].dress);
     geometry.setAttribute('lid', pools[kind].lid);
-    pools[kind].lean = new InstancedBufferAttribute(new Float32Array(room * 2), 2).setUsage(DynamicDrawUsage);
+    pools[kind].lean = new InstancedBufferAttribute(new Float32Array(room * 4), 4).setUsage(DynamicDrawUsage);
     geometry.setAttribute('lean', pools[kind].lean);
     geometry.instanceCount = 0;
     const mesh = new Mesh(geometry, material);
@@ -136,15 +138,15 @@ export function createVehicles(shading, livery, { room = 260 } = {}) {
 
   return {
     meshes, casters,
-    // cars: [{x, y, z, yaw, kind, seed, share, lights: 0 off, 1 on, 2 braking, lean}]. `share` is
-    // how far it has come out of the haze.
+    // cars: [{x, y, z, yaw, kind, seed, share, lights: 0 off, 1 on, 2 braking, lean, went}]. `share` is
+    // how far it has come out of the haze, and `went` [metres ahead, radians] since the last frame.
     set(cars) {
       for (const pool of Object.values(pools)) pool.count = 0;
-      for (const { x, y = 0, z, yaw, kind, seed, share = 1, lights = 0, lean } of cars) {
+      for (const { x, y = 0, z, yaw, kind, seed, share = 1, lights = 0, lean = [0, 0], went = [0, 0] } of cars) {
         const pool = pools[kind], n = pool.count;
         if (n >= room) continue;
         pool.a.array.set([x, y, z, yaw], n * 4);
-        pool.lean.array.set(lean ?? [0, 0], n * 2);
+        pool.lean.array.set([...lean, ...went], n * 4);
         const own = livery[kind], paint = own?.paint ?? livery.paints[Math.floor(seed * livery.paints.length)], roof = own?.roof ? own.roof[Math.floor(seed * own.roof.length)] : paint;
         pool.dress.array.set([paint >> 16 & 255, paint >> 8 & 255, paint & 255, lights * 64 + 32], n * 4);
         pool.lid.array.set([roof >> 16 & 255, roof >> 8 & 255, roof & 255, Math.round(share * 255)], n * 4);

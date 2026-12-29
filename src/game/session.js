@@ -15,6 +15,7 @@ import { createStalk } from './stalk.js';
 
 export const LIGHT_TRAFFIC = 24; // cars
 const NONE = Object.freeze({ throttle: 0, brake: 0, steer: 0 });
+const PRESSING = 2;             // seconds FSD may push at the same thing. It can't see walls
 const NEAR = 9;                 // metres within which another car can be touched before the next step
 const AGAIN = 0.6;              // seconds without touching anything before the next hit counts
 const ROOM = 2;                 // metres to other cars where the car is put back
@@ -26,7 +27,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
   let network, planner, traffic = null, streets = 'empty', time = 0;
   let fsd = true, holding = false, limit = 0, sinceLimit = 0, reversing = false;
   let stale = false;            // what was held when FSD was switched on hasn't been let go of yet
-  let sinceHit = Infinity;
+  let sinceHit = Infinity, controls = NONE, against = null; // against: where and when FSD ran into something
   const counts = { fsdHits: 0, handHits: 0, stuck: 0, puts: 0, metres: 0, turns: 0 };
 
   const cars = () => traffic?.cars ?? [];
@@ -49,6 +50,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     car.reset(place);
     Object.assign(old, state);
     holding = reversing = false;
+    against = null;
     sinceLimit = Infinity;
     readLimit(0);
     if (fsd) planner.engage(state);
@@ -112,7 +114,10 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     car.reset({ x: old.x, z: old.z, heading: old.heading });
     Object.assign(state, { steer, wheelSpin, indicator });
     // A step is far less than the 0.5 m that would make the planner forget it is stuck.
-    if (fsd) planner.engage(state);
+    if (!fsd) return;
+    planner.engage(state);
+    if (!against || Math.hypot(state.x - against.x, state.z - against.z) > 1.5) against = { x: state.x, z: state.z, time };
+    else if (time - against.time > PRESSING) { counts.stuck++; toLane(); }
   }
 
   function step(dt, input = NONE) {
@@ -124,7 +129,6 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
       if (!wants) stale = false;
       else if (!stale) setFsd(false);
     }
-    let controls;
     if (fsd) {
       const turning = planner.nextTurn?.distance === 0;
       controls = planner.update(dt, time, state, cars());
@@ -151,6 +155,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     get fsd() { return fsd; },
     get holding() { return holding; },
     get limit() { return limit; },
+    get controls() { return controls; }, // what the car was last told
     get reason() { return planner.reason; },
     get nextTurn() { return planner.nextTurn; },
     get time() { return time; },

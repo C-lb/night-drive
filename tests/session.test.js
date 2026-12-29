@@ -110,7 +110,7 @@ describe('hitting things', () => {
     const { session, run } = towards(({ x, z }) => boxAt(x, z + 20, 0, 3, 1));
     run(8);
     expect(session.counts.fsdHits).toBe(1);
-    run(30);
+    run(5);
     expect(session.counts.stuck).toBeGreaterThan(0);
     expect(session.fsd).toBe(true);
   });

@@ -7,7 +7,7 @@ export const CITIES = [
 
 export const QUESTIONS = [
   { name: 'city', label: 'City', answers: CITIES, first: 'hongkong' },
-  { name: 'driver', label: 'Driver', answers: [{ value: 'fsd', label: 'Self-driving' }, { value: 'hand', label: 'Me' }], first: 'fsd' },
+  { name: 'driver', label: 'Driver', answers: [{ value: 'fsd', label: 'Self-driving (FSD)' }, { value: 'hand', label: 'Me' }], first: 'fsd' },
   { name: 'streets', label: 'Streets', answers: [{ value: 'empty', label: 'Empty' }, { value: 'light', label: 'Light traffic' }], first: 'empty' },
   { name: 'quality', label: 'Quality', answers: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }], first: 'medium' },
 ];
