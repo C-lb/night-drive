@@ -13,7 +13,7 @@ export function createCarMaterials(shading) {
 
   // A little light from the sky and from behind the eye, or the car would be a black shape
   // wherever the street is dark.
-  const least = n => vec3(0.05, 0.056, 0.075).mul(n.y.mul(0.45).add(0.55));
+  const least = (n, view) => vec3(0.07, 0.075, 0.095).mul(n.y.mul(0.45).add(0.55)).add(vec3(0.15, 0.145, 0.15).mul(saturate(view.dot(n).negate())));
 
   const make = (name, look, blur = 1.5) => shading.material(`car ${name}`, {
     moved,
@@ -22,7 +22,7 @@ export function createCarMaterials(shading) {
       const edge = saturate(view.dot(n).negate()).oneMinus().pow(5), along = reflect(view, n);
       // Close to the road the car sees mostly the dark under it.
       const low = smoothstep(0.1, 0.75, at.y).mul(0.75).add(0.25);
-      return look({ p, n, at, edge, lit: lightOn(p, n).add(least(n)).mul(low).toVar(), seen: seenByCar(p, along, blur).toVar() });
+      return look({ p, n, at, edge, lit: lightOn(p, n).mul(low).add(least(n, view)).toVar(), seen: seenByCar(p, along, blur).toVar() });
     }),
   });
 
@@ -32,8 +32,8 @@ export function createCarMaterials(shading) {
       return lin(PAINT).mul(lit).mul(0.95).add(seen.mul(edge.mul(0.75).add(0.075)).mul(bead.mul(1.2).add(1)));
     }),
     glass: make('glass', ({ edge, lit, seen }) => vec3(0.004, 0.005, 0.006).add(lit.mul(0.008)).add(seen.mul(edge.mul(0.8).add(0.1))), 0.5),
-    trim: make('trim', ({ edge, lit, seen }) => vec3(0.016).mul(lit).add(seen.mul(edge.mul(0.25).add(0.025))), 3),
-    tyre: make('tyre', ({ edge, lit, seen }) => vec3(0.011).mul(lit).add(seen.mul(edge.mul(0.15).add(0.01))), 4),
+    trim: make('trim', ({ edge, lit, seen }) => vec3(0.045).mul(lit).add(seen.mul(edge.mul(0.25).add(0.025))), 3),
+    tyre: make('tyre', ({ edge, lit, seen }) => vec3(0.09).mul(lit).add(vec3(0.02, 0.0135, 0.0125)).add(seen.mul(edge.mul(0.15).add(0.01))), 4),
     rim: make('rim', ({ edge, lit, seen }) => vec3(0.42, 0.43, 0.45).mul(lit).add(seen.mul(edge.mul(0.5).add(0.3)))),
     plates: make('plates', ({ lit }) => lin(0xf0e6b8).mul(lit).mul(0.8).add(0.02)),
     lights: make('lights', ({ lit, seen }) => lin(0xfff4e2).mul(u.head.mul(9)).add(vec3(0.3).mul(lit)).add(seen.mul(0.3))),

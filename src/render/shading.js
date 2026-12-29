@@ -6,7 +6,7 @@
 // to repeat within that period.
 
 import { Matrix4, NodeMaterial, Vector2, Vector3 } from 'three/webgpu';
-import { Fn, cameraPosition, clamp, dot, exp, float, fract, interleavedGradientNoise, max, mix, mrt, normalize, positionWorld, pow, renderGroup, saturate, screenCoordinate, sin, smoothstep, texture, texture3D, uniform, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, abs, cameraPosition, clamp, dot, exp, float, fract, interleavedGradientNoise, max, min, mix, mrt, normalize, positionWorld, pow, renderGroup, saturate, screenCoordinate, sin, smoothstep, texture, texture3D, uniform, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { CELL_UP, linear, PERIOD, UP } from './city/lightGrid.js';
 
 export { PERIOD };
@@ -50,14 +50,17 @@ export function createShading({ look, light, noise, around, lamp }) {
   });
   const brakeGlow = Fn(([p, n]) => {
     const to = u.tailAt.sub(p).toVar(), far = dot(to, to), behind = dot(vec2(u.carTo.x, u.carTo.y), to.xz.div(pow(far, 0.5)));
-    return vec3(1, 0.05, 0.02).mul(u.brake.mul(0.85).add(0.15)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.2))).mul(float(3.2).div(far.add(1.5)));
+    return vec3(1, 0.05, 0.02).mul(u.brake.mul(0.75).add(0.25)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.75))).mul(float(4.2).div(far.add(0.9)));
   });
 
   // What reaches a surface at p that faces n
   const lightOn = Fn(([p, n]) => {
     const fromSky = mix(lin(sky.ambient.down), lin(sky.ambient.up), n.y.mul(0.5).add(0.5));
-    const from = p.add(n.mul(1.7)).toVar();
-    return lamp.shaded(lightAt(from), p, from, n, u.street).add(fromSky.mul(u.ambient)).add(beam(p, n)).add(brakeGlow(p, n));
+    const from = p.add(n.mul(1.7)).toVar(), all = lightAt(from).toVar();
+    // The lights of many signs add up to beige. On walls some of what they share, which is
+    // white, is left out, so that the strongest colour shows.
+    const white = min(all.x, min(all.y, all.z)).mul(abs(n.y).oneMinus()).mul(sky.vivid ?? 0);
+    return lamp.shaded(all.sub(white).mul(white.div(max(all.x, max(all.y, all.z)).add(0.001)).add(1)), p, from, n, u.street).add(fromSky.mul(u.ambient)).add(beam(p, n)).add(brakeGlow(p, n));
   });
 
   // What a shiny surface at p sees along dir: lights near it and further on, and the sky
@@ -106,7 +109,7 @@ export function createShading({ look, light, noise, around, lamp }) {
     return now.xy.div(now.w).sub(then.xy.div(then.w)).mul(vec2(0.5, -0.5));
   };
 
-  return { u, look, grain, noiseAt, lightAt, lightOn, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
+  return { u, look, grain, noiseAt, lightAt, lightOn, brakeGlow, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
 }
 
 // Turns [x, y, z] about X by pitch and then about Y by yaw, as in city/content.js

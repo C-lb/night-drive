@@ -58,7 +58,7 @@ export function createLampShadow(size = 1024) {
       });
       // On the ground, what hides the lamp hides much of the signs' light too.
       const hidden = open.oneMinus().mul(share);
-      out.assign(others.mul(hidden.mul(saturate(n.y)).mul(edge).mul(0.6).oneMinus()).add(own.mul(hidden.oneMinus())));
+      out.assign(others.mul(hidden.mul(saturate(n.y)).mul(edge).mul(0.45).oneMinus()).add(own.mul(hidden.oneMinus())));
     });
     return out;
   });
