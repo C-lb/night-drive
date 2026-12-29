@@ -30,8 +30,13 @@ export function createDisplay(root, { onFsd, onPause }) {
   };
   let away = false, noteEnds = 0, now = 0;
 
-  // A button that was clicked would keep the focus, and with it the space bar.
+  // A button that was clicked would keep the focus, and with it the space bar. So would the
+  // link button, which gets it from the field that a click on it opened.
+  let clicking = false;
+  driving.addEventListener('pointerdown', () => { clicking = true; });
+  driving.addEventListener('keydown', event => { if (event.key === 'Tab') clicking = false; }, true);
   driving.addEventListener('click', event => { if (event.detail > 0) event.target.closest?.('button')?.blur(); });
+  driving.addEventListener('focusin', event => { if (clicking && event.relatedTarget?.matches?.('input')) event.target.closest('button')?.blur(); });
 
   return {
     cards: driving, // where the music card goes

@@ -155,6 +155,17 @@ describe('back to the lane', () => {
   });
 });
 
+describe('what it says', () => {
+  it('is that it gets back in lane only when it is out of it', () => {
+    const { session, state, run } = make(), said = new Set();
+    run(6, none, s => said.add(s.reason));
+    expect(said.has('Getting back in lane')).toBe(false);
+    session.put({ x: state.x - 3, z: state.z, heading: state.heading + 0.3 });
+    run(0.5);
+    expect(session.reason).toBe('Getting back in lane');
+  });
+});
+
 describe('the clock', () => {
   it('brings new lights, planner and traffic when it goes back', () => {
     const { session, run } = make();

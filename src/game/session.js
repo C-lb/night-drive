@@ -25,7 +25,7 @@ const START_OF_LANE = 6, END_OF_LANE = 16; // metres to keep from a lane's ends 
 export function createSession({ plan, seed, solidsNear = () => [], onEvent = () => {}, makeTraffic = createTraffic }) {
   const car = createCar(), { state } = car, old = {}, stalk = createStalk();
   let network, planner, traffic = null, streets = 'empty', time = 0;
-  let fsd = true, holding = false, limit = 0, sinceLimit = 0, reversing = false;
+  let fsd = true, holding = false, limit = 0, sinceLook = 0, inLane = true, reversing = false;
   let stale = false;            // what was held when FSD was switched on hasn't been let go of yet
   let sinceHit = Infinity, controls = NONE, against = null; // against: where and when FSD ran into something
   const counts = { fsdHits: 0, handHits: 0, stuck: 0, puts: 0, metres: 0, turns: 0 };
@@ -39,10 +39,12 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     bringTraffic();
   }
 
-  function readLimit(dt) {
-    if ((sinceLimit += dt) < 0.25) return;
-    sinceLimit = 0;
-    const seg = network.segment(network.nearest(state.x, state.z, state.heading).id);
+  // The limit, and whether the car is as good as in its lane
+  function lookAtRoad(dt) {
+    if ((sinceLook += dt) < 0.25) return;
+    sinceLook = 0;
+    const spot = network.nearest(state.x, state.z, state.heading), seg = network.segment(spot.id);
+    inLane = Math.abs(spot.offset) < 0.4;
     if (seg.kind === 'lane') limit = seg.limit; // over a junction the last one still holds
   }
 
@@ -51,8 +53,8 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     Object.assign(old, state);
     holding = reversing = false;
     against = null;
-    sinceLimit = Infinity;
-    readLimit(0);
+    sinceLook = Infinity;
+    lookAtRoad(0);
     if (fsd) planner.engage(state);
     onEvent('moved');
   }
@@ -139,7 +141,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     car.step(controls, dt);
     lookForHits(dt);
     counts.metres += Math.hypot(state.x - old.x, state.z - old.z);
-    readLimit(dt);
+    lookAtRoad(dt);
     if (fsd && planner.stuck) { counts.stuck++; toLane(LENGTH); }
   }
 
@@ -156,7 +158,8 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     get holding() { return holding; },
     get limit() { return limit; },
     get controls() { return controls; }, // what the car was last told
-    get reason() { return planner.reason; },
+    // It says that for a while after taking over, even if it never was out of the lane.
+    get reason() { return planner.reason === 'Getting back in lane' && inLane ? 'Driving' : planner.reason; },
     get nextTurn() { return planner.nextTurn; },
     get time() { return time; },
     set time(value) {

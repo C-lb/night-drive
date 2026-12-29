@@ -79,12 +79,15 @@ async function start() {
   let mode = null, flying = params.has('fly'), spot = null, override = null, timeScale = 1, busy = false, last = null, still = 0;
 
   function go(next) {
-    mode = next;
     startScreen.hide();
     pauseScreen.hide();
     display.show();
-    if (next === 'start') startScreen.show();
+    if (next === 'start') {
+      startScreen.show({ ...choices, driver: mode === null || session.fsd ? choices.driver : 'hand' });
+      session.setFsd(true); // it drives behind the screen
+    }
     if (next === 'paused') pauseScreen.show();
+    mode = next;
     if (next === 'driving') document.activeElement?.blur();
     interfaceRoot.dataset.mode = next;
     input.setDriving(next === 'driving');

@@ -18,7 +18,12 @@ export function createStartScreen(root, { choices, onStart }) {
   } }, element('h1', {}, 'Night Drive'), ...fields, button, element('p', {}, 'Esc pauses the drive and lists the keys.'));
   root.append(form);
   return {
-    show() { form.hidden = false; button.focus(); },
+    // choices: what to have chosen, as it may have changed since
+    show(choices) {
+      for (const input of form.querySelectorAll('input')) input.checked = choices[input.name] === input.value;
+      form.hidden = false;
+      button.focus();
+    },
     hide() { form.hidden = true; },
   };
 }
