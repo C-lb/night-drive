@@ -85,7 +85,7 @@ export const HONG_KONG_SIGNS = {
     shop('books', '舊漫畫', 'OLD COMICS', 'Old comics'), shop('laundry', '藍襪洗衣', 'BLUE SOCK LAUNDRY', 'Blue Sock Laundry'), shop('hardware', '油漆梯子', 'PAINT & LADDERS', 'Paint and ladders'),
     shop('bakery', '熱麵包', 'HOT BREAD', 'Hot bread'), shop('barber', '三分鐘剪髮', '3 MINUTE CUTS', 'Three Minute Haircuts'),
     shop('cafe', '窗邊咖啡', 'WINDOW SEAT COFFEE', 'Window Seat Coffee'), shop('cafe', '晨光冰室', 'MORNING CAFE', 'Morning Light Ice Room (a cafe)'), shop('noodles', '長壽麵', 'LONG NOODLES', 'Long noodles, eaten on birthdays'),
-    shop('noodles', '番茄湯麵', 'TOMATO NOODLES', 'Tomato soup noodles'), shop('noodles', '四季粥店', 'CONGEE', 'Four Seasons Congee'), shop('pharmacy', '薄荷藥房', 'MINT PHARMACY', 'Mint Pharmacy'),
+    shop('noodles', '番茄湯麵', 'TOMATO NOODLES', 'Tomato soup noodles'), shop('noodles', '小米粥店', 'CONGEE', 'Millet Congee'), shop('pharmacy', '薄荷藥房', 'MINT PHARMACY', 'Mint Pharmacy'),
     shop('grocer', '豆子雜糧', 'BEANS & GRAINS', 'Beans and grains'), shop('grocer', '醬油舖', 'SOY SAUCE', 'The soy sauce shop'), shop('fruit', '檸檬樹', 'LEMON TREE', 'Lemon Tree (fruit)'),
     shop('fruit', '一籃橙', 'A BASKET OF ORANGES', 'A basket of oranges'), shop('store', '星期日士多', 'SUNDAY STORE', 'Sunday Store'), shop('store', '九點士多', 'NINE O\'CLOCK STORE', 'Nine o\'clock Store'),
     shop('electrics', '舊收音機', 'OLD RADIOS', 'Old radios'), shop('electrics', '電池耳機', 'BATTERIES & HEADPHONES', 'Batteries and headphones'), shop('jewel', '沙漏鐘錶', 'HOURGLASS CLOCKS', 'Hourglass Clocks'),
