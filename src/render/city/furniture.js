@@ -3,6 +3,7 @@
 
 import { KIND, sidesOf } from './content.js';
 import { diceFor } from './dice.js';
+import { hasRailway } from './overhead.js';
 import { streetBoard } from './signs.js';
 import { CROSSING, hasBays, NO_PARKING, RAISED, streetsOf } from './streets.js';
 
@@ -36,11 +37,13 @@ export function* buildFurniture(plan, i, j, look, content, sites, bounds) {
   streetName(d, content, bounds, look, radius);
 }
 
-// One on the corner of each block, reaching out over the junction it stands at
+// One on the corner of each block, reaching out over the junction it stands at. Under a
+// railway they are shorter, so that they hang below the deck and not beside it.
 function junctionLamps(content, plan, i, j, look) {
   const { height, colour, power, junction: { reach, share } } = look.streets.lamps, { cornerRadius: r } = plan.junction(i, j), wide = plan.streetX(i).halfWidth, deep = plan.streetZ(j).halfWidth, back = r - (r - 0.75) * Math.SQRT1_2;
+  const covered = hasRailway(plan, i, j, look) || hasRailway(plan, i, j - 1, look), up = covered ? look.overhead.railway.deck - 0.9 : height + 0.9;
   for (const [sx, sz] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-    const x = sx * (wide + back), z = sz * (deep + back), hx = x - sx * reach * Math.SQRT1_2, hz = z - sz * reach * Math.SQRT1_2, up = height + 0.9, yaw = Math.atan2(hx - x, hz - z);
+    const x = sx * (wide + back), z = sz * (deep + back), hx = x - sx * reach * Math.SQRT1_2, hz = z - sz * reach * Math.SQRT1_2, yaw = Math.atan2(hx - x, hz - z);
     content.on(x, z, () => {
       pole(content, x, z, up);
       content.bar(KIND.round, POLE, [x, RAISED + up - 0.1, z], [hx, RAISED + up + 0.25, hz], 0.1);
