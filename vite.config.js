@@ -12,5 +12,6 @@ export default defineConfig({
   // three/webgpu alone is past the default warning size.
   build: { chunkSizeWarningLimit: 1500 },
   // Other branches are checked out in here, with tests of their own.
-  test: { exclude: [...configDefaults.exclude, '.worktrees/**'] },
+  // Some tests drive for minutes, which takes a while when the machine is busy.
+  test: { exclude: [...configDefaults.exclude, '.worktrees/**'], testTimeout: 30000 },
 });
