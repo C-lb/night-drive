@@ -1,6 +1,7 @@
 import { execFile as realExecFile } from 'node:child_process';
-import { describe, expect, test } from 'vitest';
-import { createSpotify, parseLink, parseState, READ } from '../server/spotify.js';
+import { describe, expect, test, vi } from 'vitest';
+import { createSpotify, parseLink, parseState, PLAY_LIMIT, READ } from '../server/spotify.js';
+import { GIVE_UP } from '../src/ui/music.js';
 
 const codes = text => [...text].map(c => c.codePointAt(0)).join(',');
 // What the read script prints for a track.
@@ -79,21 +80,27 @@ describe('running osascript', () => {
     expect(calls[0].options).toMatchObject({ timeout: 3000, killSignal: 'SIGKILL' });
     expect(calls[0].options.shell).toBeFalsy();
   });
-  test('every script but the opening one looks whether Spotify is running first, and none can start it by being compiled', async () => {
+  test('no script can start Spotify by being compiled, and all but the opening one look whether it is running before every event', async () => {
     const { spotify, calls } = make(() => printed());
     await spotify.read();
     for (const command of ['toggle', 'next', 'previous', 'open']) await spotify[command]();
     await spotify.play('spotify:track:0000000000000000000001');
-    const scripts = new Set(calls.map(call => call.script));
-    expect(scripts.size).toBe(6);
+    const scripts = [...new Set(calls.map(call => call.script))];
+    expect(scripts).toHaveLength(6);
+    expect(scripts.filter(script => /\b(launch|activate|run script|reopen)\b/.test(script))).toHaveLength(1);
     for (const script of scripts) {
       // A literal app in a tell block makes AppleScript load its words while compiling, which can launch it.
       expect(script).not.toMatch(/application (id )?"/);
-      const guard = script.indexOf('if not (application id spot is running) then return "closed"');
-      if (/\blaunch\b/.test(script)) expect(guard).toBe(-1);
-      else { expect(guard).toBeGreaterThan(0); expect(guard).toBeLessThan(script.indexOf('tell application id spot')); }
+      if (/\blaunch\b/.test(script)) continue;
+      const lines = script.split('\n').map(line => line.trim()).filter(line => line !== 'try');
+      const events = lines.flatMap((line, i) => line.startsWith('tell ') ? [i] : []);
+      expect(events.length).toBeGreaterThan(0);
+      expect(events.length).toBeLessThanOrEqual(8);
+      for (const i of events) {
+        expect(lines[i]).toMatch(/^tell application id spot to /); // one event, not a block of them
+        expect(lines[i - 1]).toBe('if not (application id spot is running) then return "closed"');
+      }
     }
-    expect([...scripts].filter(script => /\b(launch|activate|run script|reopen)\b/.test(script))).toHaveLength(1);
   });
   test('permission refused, in whatever language', async () => {
     const { spotify } = make(() => failure(-1743));
@@ -101,13 +108,40 @@ describe('running osascript', () => {
     expect(await spotify.toggle()).toEqual({ ok: false, problem: 'permission' });
   });
   test('not installed, and not a Mac', async () => {
-    expect(await make(() => failure(-1728)).spotify.read()).toMatchObject({ available: false, problem: 'missing' });
+    const none = make(() => 'missing\n');
+    expect(await none.spotify.read()).toMatchObject({ available: false, running: false, problem: 'missing' });
+    expect(await none.spotify.next()).toEqual({ ok: false, problem: 'missing' });
     const { spotify, calls } = make(() => printed(), { platform: 'linux' });
     expect(await spotify.read()).toMatchObject({ available: false });
     expect(await spotify.toggle()).toEqual({ ok: false, problem: 'missing' });
     expect(calls).toHaveLength(0);
     const gone = make(() => Object.assign(new Error('spawn'), { code: 'ENOENT' }));
     expect(await gone.spotify.read()).toMatchObject({ available: false });
+  });
+  test('something Spotify cannot find is a passing failure, not a missing app', async () => {
+    const { spotify } = make(() => failure(-1728));
+    expect(await spotify.read()).toMatchObject({ available: true, running: true, problem: 'failed' });
+    expect(await spotify.next()).toEqual({ ok: false, problem: 'failed' });
+  });
+  test('only the running check itself says that the app is missing', async () => {
+    const { spotify, calls } = make(() => printed());
+    await spotify.read(); await spotify.next(); await spotify.open();
+    for (const { script } of calls) {
+      expect(script.match(/"missing"/g)).toHaveLength(1);
+      expect(script).toMatch(/try\n\s*set here to application id spot is running\n\s*on error number -1728\n\s*return "missing"\n\s*end try/);
+    }
+  });
+  test('an execFile that throws is one failure, not the end of the music', async () => {
+    let broken = true;
+    const spotify = createSpotify({ platform: 'darwin', execFile: (file, args, options, done) => {
+      if (broken) throw new Error('spawn EAGAIN');
+      done(null, args[1] === READ ? printed() : 'done\n', '');
+    } });
+    for (let i = 0; i < 7; i++) expect(await spotify.next()).toEqual({ ok: false, problem: 'failed' });
+    expect(await spotify.read()).toMatchObject({ available: true, problem: 'failed' });
+    broken = false;
+    expect(await spotify.next()).toEqual({ ok: true, problem: null });
+    expect((await spotify.read()).title).toBe('Glass Harbour');
   });
   test('quitting halfway through reads as closed', async () => {
     for (const code of [-600, -609]) expect(await make(() => failure(code)).spotify.read()).toMatchObject({ available: true, running: false, problem: null });
@@ -233,6 +267,31 @@ describe('playing a link', () => {
     const { spotify, clock } = make(() => 'closed\n');
     expect(await spotify.play(uri)).toEqual({ ok: false, problem: 'closed' });
     expect(clock.t).toBeLessThan(20000);
+  });
+  test('the answer always comes before the page stops waiting, and nothing plays after it', async () => {
+    expect(PLAY_LIMIT).toBeLessThanOrEqual(GIVE_UP - 2000);
+    vi.useFakeTimers();
+    try {
+      // The slowest start: every osascript takes all of its 3 seconds, and other presses are ahead in the queue.
+      for (const ahead of [0, 4]) for (const upAfter of [Infinity, 9000, 11000, 12500, 14000]) {
+        const from = Date.now(), started = [];
+        const execFile = (file, args, options, done) => {
+          started.push({ at: Date.now() - from, plays: args.length > 2 });
+          setTimeout(() => {
+            const up = Date.now() - from >= upAfter;
+            done(null, /\blaunch\b/.test(args[1]) ? 'done\n' : !up ? 'closed\n' : args[1] === READ ? printed({ state: 'stopped' }) : 'done\n', '');
+          }, 2990);
+        };
+        const spotify = createSpotify({ execFile, platform: 'darwin', now: () => Date.now() });
+        for (let i = 0; i < ahead; i++) spotify.next();
+        let answered = null, result = null;
+        spotify.play(uri).then(answer => { answered = Date.now() - from; result = answer; });
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(answered).toBeLessThanOrEqual(PLAY_LIMIT);
+        expect(started.filter(call => call.plays && call.at + 2990 > answered)).toEqual([]);
+        if (!result.ok) expect(result.problem).toBe('closed');
+      }
+    } finally { vi.useRealTimers(); }
   });
 });
 

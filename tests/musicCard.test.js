@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cardView, createMusic } from '../src/ui/music.js';
+import { cardView, createMusic, keepPicture } from '../src/ui/music.js';
 
 const SONG = { available: true, running: true, playing: true, kind: 'track', title: 'Glass Harbour', artist: 'The Placeholders', album: 'Made Up',
   art: '/music/art?v=1', position: 10, duration: 200, problem: null };
@@ -280,4 +280,47 @@ describe('what the card says', () => {
     for (const problem of ['timeout', 'failed']) expect(view({ problem }).heading).toBe('Spotify isn’t answering');
   });
   test('no helper', () => { expect(view({ available: false })).toBe(null); });
+});
+
+describe('the picture', () => {
+  // Stands in for an <img>, noting each time it is told to load.
+  class Image extends EventTarget {
+    loads = [];
+    hidden = true;
+    set src(address) { this.loads.push(address); }
+    removeAttribute() { this.loads.push(null); }
+    say(type) { this.dispatchEvent(new Event(type)); }
+  }
+  const image = () => new Image();
+  test('one that fails is tried once more, a little later', async () => {
+    const img = image(), picture = keepPicture(img);
+    picture.show('/a');
+    img.say('error');
+    expect(img).toMatchObject({ hidden: true, loads: ['/a'] });
+    await pass(2000);
+    expect(img.loads).toEqual(['/a']);
+    await pass(3000);
+    expect(img.loads).toEqual(['/a', '/a']);
+    img.say('load');
+    expect(img.hidden).toBe(false);
+  });
+  test('but only once for each', async () => {
+    const img = image(), picture = keepPicture(img);
+    picture.show('/a');
+    for (let i = 0; i < 3; i++) { img.say('error'); await pass(10000); }
+    expect(img.loads).toEqual(['/a', '/a']);
+    picture.show('/b');
+    img.say('error'); await pass(10000);
+    expect(img.loads).toEqual(['/a', '/a', '/b', '/b']);
+  });
+  test('and not when the song has changed or the card is gone', async () => {
+    const img = image(), picture = keepPicture(img);
+    picture.show('/a'); img.say('error');
+    picture.show('/b'); await pass(10000);
+    expect(img.loads).toEqual(['/a', '/b']);
+    img.say('error'); picture.show(null); await pass(10000);
+    expect(img).toMatchObject({ hidden: true, loads: ['/a', '/b', null] });
+    picture.show('/c'); img.say('error'); picture.dispose(); await pass(10000);
+    expect(img.loads).toEqual(['/a', '/b', null, '/c']);
+  });
 });

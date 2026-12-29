@@ -8,8 +8,9 @@ import { element, icon, onChange } from './dom.js';
 
 const EVERY = 2000;             // ms between answers
 const AFTER_COMMAND = [300, 900]; // and the first two after a button, as Spotify takes a moment
-const GIVE_UP = 20000;          // ms to wait for the helper, or for Spotify to open
+export const GIVE_UP = 20000;   // ms to wait for the helper, or for Spotify to open. The helper's PLAY_LIMIT is shorter
 const TRIES = 3;                // failures in a row before the helper counts as gone
+const PICTURE_AGAIN = 4000;     // ms before a picture that failed is tried once more
 const JUMP = 1;                 // seconds off before the position counts as changed
 
 const NOTHING = { available: false, running: false, playing: false, kind: null, title: '', artist: '', album: '', art: null, duration: 0, problem: null };
@@ -191,11 +192,36 @@ const LINK_PROBLEMS = {
   closed: 'Spotify didn’t open in time. Try again.',
 };
 
+// Shows pictures in an <img>, which is hidden while there is none. One that fails is tried once more.
+export function keepPicture(img) {
+  let address = null, tried = false, timer = null;
+  img.addEventListener('load', () => { img.hidden = false; });
+  img.addEventListener('error', () => {
+    img.hidden = true;
+    if (tried || !address) return;
+    tried = true;
+    timer = setTimeout(() => { img.src = address; }, PICTURE_AGAIN);
+  });
+  return {
+    show(next) {
+      clearTimeout(timer);
+      address = next;
+      tried = false;
+      if (address) img.src = address;
+      else { img.removeAttribute('src'); img.hidden = true; }
+    },
+    dispose() {
+      clearTimeout(timer);
+      address = null;
+    },
+  };
+}
+
 export function createMusicCard(root, music) {
   const { state } = music;
   const button = (kind, label, onclick, ...children) => element('button', { type: 'button', class: kind, title: label, 'aria-label': label, onclick }, ...children);
 
-  const art = element('img', { alt: '', hidden: true, onerror: () => { art.hidden = true; }, onload: () => { art.hidden = false; } });
+  const art = element('img', { alt: '', hidden: true }), picture = keepPicture(art);
   const title = element('div', { class: 'music-title', dir: 'auto' }), detail = element('div', { class: 'music-detail', dir: 'auto' });
   const previous = button('music-icon', 'Previous', () => music.previous(), icon('previous'));
   const toggle = button('music-icon', 'Play', () => music.toggle(), icon('play'));
@@ -265,10 +291,7 @@ export function createMusicCard(root, music) {
   const setLong = node => onChange(text => { node.textContent = text; node.title = text; });
   const show = { title: setLong(title), detail: setLong(detail), heading: setText(heading),
     says: onChange(text => { says.textContent = text; says.hidden = !text; }),
-    art: onChange(address => {
-      if (address) art.src = address;
-      else { art.removeAttribute('src'); art.hidden = true; }
-    }),
+    art: onChange(picture.show),
     playing: onChange(playing => {
       toggle.title = playing ? 'Pause' : 'Play';
       toggle.setAttribute('aria-label', toggle.title);
@@ -324,6 +347,7 @@ export function createMusicCard(root, music) {
     dispose() {
       off();
       clearInterval(timer);
+      picture.dispose();
       card.remove();
     },
   };

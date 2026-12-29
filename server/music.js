@@ -116,9 +116,11 @@ export function createMusicHandler({ spotify = createSpotify(), art = createArt(
       return sendJson(res, 200, { ...state, art: key && `/music/art?v=${key}` });
     }
     if (name === 'art') {
-      const picture = await art.get(addresses.get(new URLSearchParams(query).get('v') ?? current));
+      const key = new URLSearchParams(query).get('v');
+      const picture = await art.get(addresses.get(key ?? current));
       if (!picture) return sendJson(res, 404, { error: 'No picture' });
-      return send(res, 200, picture.type, picture.body, { 'Cache-Control': 'private, max-age=3600' });
+      // Without a key it is whatever is playing now, which will not stay the same.
+      return send(res, 200, picture.type, picture.body, key === null ? {} : { 'Cache-Control': 'private, max-age=3600' });
     }
     const body = await readBody(req);
     if (body === null) return sendJson(res, 413, { error: 'Too long' }, { Connection: 'close' });

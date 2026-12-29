@@ -10,13 +10,26 @@ const TIMEOUT = 3000;     // ms for one osascript
 const REUSE = 1000;       // ms for which an answer may be given again
 const SETTLE = 1500;      // ms after a command in which Spotify may still describe the old track
 const MOST_WAITING = 5;   // commands in the queue before more are turned away
-const STARTING = 15000;   // ms to wait for Spotify to come up when a link is played
+export const PLAY_LIMIT = 17000; // ms from asking for a link to an answer, whatever happens. The page waits GIVE_UP, which is longer
 
 // The app is named by a variable, and its words are written as raw codes. With a
 // plain `tell application "Spotify"`, AppleScript fetches the app's vocabulary
 // while compiling, which can start the app before any check has run.
 const APP = '  set spot to "com.spotify.client"\n';
-const IF_RUNNING = `${APP}  if not (application id spot is running) then return "closed"\n`;
+// Only this first look can tell that the app is not installed. The same error number
+// later on just means that Spotify could not find something it was asked for.
+const INSTALLED = `${APP}  try
+    set here to application id spot is running
+  on error number -1728
+    return "missing"
+  end try
+`;
+// An event sent to an app that has quit starts it again, so this stands before each one.
+// What is left is Spotify quitting in the instant between this line and the event after it.
+const STILL = '  if not (application id spot is running) then return "closed"\n';
+const ask = event => `${STILL}  tell application id spot to ${event}\n`;
+// Something Spotify may have no answer to. Without one the variable keeps its value.
+const tryTo = event => `${STILL}  try\n    tell application id spot to ${event}\n  end try\n`;
 
 // Text is printed as character codes and numbers as whole numbers, so that nothing in
 // a title can break the format and a comma for a decimal point does not matter.
@@ -32,57 +45,28 @@ on whole(n)
   return "0"
 end whole
 on run
-${IF_RUNNING}  set {theState, theLink, theName, theArtist, theAlbum, theArt, spent, total} to {"playing", "", "", "", "", "", 0, 0}
-  tell application id spot
-    set s to «property pPlS»
-    if s is «constant ****kPSS» then
-      set theState to "stopped"
-    else
-      if s is «constant ****kPSp» then set theState to "paused"
-      try
-        set spent to («property pPos») * 1000
-      end try
-      try
-        set t to «property pTrk»
-        try
-          set theLink to «property spur» of t
-        end try
-        try
-          set theName to «property pnam» of t
-        end try
-        try
-          set theArtist to «property pArt» of t
-        end try
-        try
-          set theAlbum to «property pAlb» of t
-        end try
-        try
-          set theArt to «property aUrl» of t
-        end try
-        try
-          set total to «property pDur» of t
-        end try
-      end try
-    end if
-  end tell
-  set out to theState & "|" & whole(spent) & "|" & whole(total)
+${INSTALLED}  set {theLink, theName, theArtist, theAlbum, theArt, spent, total} to {"", "", "", "", "", 0, 0}
+${ask('set s to «property pPlS»')}  if s is «constant ****kPSS» then return "stopped|0|0|||||"
+  set theState to "playing"
+  if s is «constant ****kPSp» then set theState to "paused"
+${[['spent', '(«property pPos») * 1000'],
+    ['theLink', '«property spur» of «property pTrk»'], ['theName', '«property pnam» of «property pTrk»'],
+    ['theArtist', '«property pArt» of «property pTrk»'], ['theAlbum', '«property pAlb» of «property pTrk»'],
+    ['theArt', '«property aUrl» of «property pTrk»'], ['total', '«property pDur» of «property pTrk»'],
+  ].map(([name, value]) => tryTo(`set ${name} to ${value}`)).join('')}  set out to theState & "|" & whole(spent) & "|" & whole(total)
   repeat with part in {theLink, theName, theArtist, theAlbum, theArt}
     set out to out & "|" & codes(contents of part)
   end repeat
   return out
 end run`;
 
-const command = event => `on run
-${IF_RUNNING}  tell application id spot to «event ${event}»
-  return "done"
+const command = event => `on run argv
+${INSTALLED}${ask(event)}  return "done"
 end run`;
-const TOGGLE = command('spfyPlPs'), NEXT = command('spfyNext'), PREVIOUS = command('spfyPrev');
-const PLAY = `on run argv
-${IF_RUNNING}  tell application id spot to «event spfyPCtx» (item 1 of argv)
-  return "done"
-end run`;
+const TOGGLE = command('«event spfyPlPs»'), NEXT = command('«event spfyNext»'), PREVIOUS = command('«event spfyPrev»');
+const PLAY = command('«event spfyPCtx» (item 1 of argv)');
 const OPEN = `on run
-${APP}  tell application id spot to launch
+${INSTALLED}  tell application id spot to launch
   return "done"
 end run`;
 
@@ -107,6 +91,7 @@ export function artAddress(text) {
 const quiet = extra => ({ available: true, running: true, playing: false, kind: null, title: '', artist: '', album: '', artUrl: null,
   position: 0, duration: 0, problem: null, ...extra });
 const closed = () => quiet({ running: false });
+const missing = () => quiet({ available: false, running: false, problem: 'missing' });
 
 const KINDS = { ad: 'advert', episode: 'podcast', local: 'local' };
 const textFrom = codes => codes === '' ? '' : String.fromCodePoint(...codes.split(',').map(Number));
@@ -114,6 +99,7 @@ const textFrom = codes => codes === '' ? '' : String.fromCodePoint(...codes.spli
 export function parseState(out) {
   const line = out.trim();
   if (line === 'closed') return closed();
+  if (line === 'missing') return missing();
   const parts = line.split('|');
   if (parts.length !== 8 || !/^(playing|paused|stopped)$/.test(parts[0]) || !parts.slice(1, 3).every(n => /^-?\d+$/.test(n))) return quiet({ problem: 'failed' });
   let texts;
@@ -133,7 +119,7 @@ function problemOf(error) {
   if (error.code === 'ENOENT') return 'missing';
   if (error.killed) return 'timeout';
   const number = /\((-\d+)\)\s*$/.exec(error.stderr ?? '')?.[1];
-  return { '-1743': 'permission', '-1728': 'missing', '-600': 'closed', '-609': 'closed', '-1712': 'timeout' }[number] ?? 'failed';
+  return { '-1743': 'permission', '-600': 'closed', '-609': 'closed', '-1712': 'timeout' }[number] ?? 'failed';
 }
 
 const answerFor = problem => ({ ok: !problem, problem: problem ?? null });
@@ -145,13 +131,17 @@ export function createSpotify({ execFile = nodeExecFile, platform = process.plat
   let generation = 0;           // goes up with every command, so that older answers are not kept
   let reading = null, kept = null, freshFrom = -Infinity;
 
-  // Resolves to {out} or {problem}, and never rejects.
-  function run(script, ...values) {
+  // Resolves to {out} or {problem}, and never rejects, or everything after it in the queue
+  // would fail too. It does not start if it might not be done by `until`.
+  function run(script, values = [], until = Infinity) {
     const result = last.then(() => new Promise(resolve => {
-      execFile(OSASCRIPT, ['-e', script, ...values], { timeout, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {
-        if (error) resolve({ problem: problemOf({ code: error.code, killed: error.killed, stderr: error.stderr ?? stderr }) });
-        else resolve({ out: stdout });
-      });
+      if (now() + timeout > until) return resolve({ problem: 'timeout' });
+      try {
+        execFile(OSASCRIPT, ['-e', script, ...values], { timeout, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {
+          if (error) resolve({ problem: problemOf({ code: error.code, killed: error.killed, stderr: error.stderr ?? stderr }) });
+          else resolve({ out: stdout });
+        });
+      } catch { resolve({ problem: 'failed' }); }
     }));
     last = result;
     return result;
@@ -164,14 +154,14 @@ export function createSpotify({ execFile = nodeExecFile, platform = process.plat
   }
 
   async function read() {
-    if (platform !== 'darwin') return quiet({ available: false, running: false, problem: 'missing' });
+    if (platform !== 'darwin') return missing();
     if (reading) return aged(await reading);
     if (kept && kept.at >= freshFrom && now() - kept.at < REUSE) return aged(kept);
     const asked = generation;
     const mine = reading = run(READ).then(({ out, problem }) => {
       const state = !problem ? parseState(out)
         : problem === 'closed' ? closed()
-        : problem === 'missing' ? quiet({ available: false, running: false, problem }) : quiet({ problem });
+        : problem === 'missing' ? missing() : quiet({ problem });
       const answer = { state, at: now() };
       if (generation === asked) kept = answer;
       if (reading === mine) reading = null;
@@ -180,42 +170,53 @@ export function createSpotify({ execFile = nodeExecFile, platform = process.plat
     return aged(await mine);
   }
 
-  async function send(script, ...values) {
+  async function send(script, values, until) {
     if (platform !== 'darwin') return answerFor('missing');
     if (waiting >= MOST_WAITING) return answerFor('busy');
     waiting++;
     generation++;
     reading = kept = null;
-    const { out, problem } = await run(script, ...values);
+    const { out, problem } = await run(script, values, until);
     waiting--;
     freshFrom = now() + SETTLE;
-    return answerFor(problem ?? (out.trim() === 'closed' ? 'closed' : null));
+    return answerFor(problem ?? (/^(?:closed|missing)$/.exec(out.trim())?.[0]));
   }
 
   // Starting the app can take longer than one osascript is allowed. It goes on
   // starting all the same, so that is no failure.
-  async function open() {
-    const answer = await send(OPEN);
+  async function open(until) {
+    const answer = await send(OPEN, [], until);
     return answer.problem === 'timeout' ? answerFor(null) : answer;
   }
 
-  async function play(link) {
-    const uri = parseLink(link);
-    if (!uri) return answerFor('link');
-    const first = await send(PLAY, uri);
+  async function playBy(until, uri) {
+    const first = await send(PLAY, [uri], until);
     if (first.problem !== 'closed') return first;
-    const opened = await open();
+    const opened = await open(until);
     if (!opened.ok) return opened;
-    for (const until = now() + STARTING; now() < until;) {
+    while (now() + timeout <= until) {
       await wait(500);
       const state = await read();
       if (state.problem === 'permission' || state.problem === 'missing') return answerFor(state.problem);
       if (!state.running || state.problem) continue;
       await wait(1000); // it answers a little before it is ready to play
-      return send(PLAY, uri);
+      const played = await send(PLAY, [uri], until);
+      return played.problem === 'timeout' ? answerFor('closed') : played;
     }
     return answerFor('closed');
   }
 
-  return { read, open, play, toggle: () => send(TOGGLE), next: () => send(NEXT), previous: () => send(PREVIOUS) };
+  // Answers within PLAY_LIMIT even when the queue is long. By then playBy starts
+  // nothing more, so no song comes on after the page has been told that it failed.
+  async function play(link) {
+    const uri = parseLink(link);
+    if (!uri) return answerFor('link');
+    let alarm;
+    const late = new Promise(resolve => { alarm = setTimeout(() => resolve(answerFor('closed')), PLAY_LIMIT); });
+    const answer = await Promise.race([playBy(now() + PLAY_LIMIT, uri), late]);
+    clearTimeout(alarm);
+    return answer;
+  }
+
+  return { read, open: () => open(), play, toggle: () => send(TOGGLE), next: () => send(NEXT), previous: () => send(PREVIOUS) };
 }

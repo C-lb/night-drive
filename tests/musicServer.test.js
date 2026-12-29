@@ -158,6 +158,11 @@ describe('album art', () => {
     expect(fetch.mock.calls[0][0]).toBe('https://i.scdn.co/image/abc');
     expect(fetch.mock.calls[0][1]).toMatchObject({ redirect: 'manual' });
   });
+  test('may be kept under its own key, but not as "whatever is playing"', async () => {
+    const { port } = await serve();
+    expect((await ask(port, 'GET', await current(port))).headers['cache-control']).toBe('private, max-age=3600');
+    expect((await ask(port, 'GET', '/music/art')).headers['cache-control']).toBe('no-store');
+  });
   test('an address from the request is never fetched', async () => {
     const { port, fetch } = await serve();
     expect((await ask(port, 'GET', '/music/art')).status).toBe(404); // nothing has played yet
