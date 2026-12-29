@@ -24,8 +24,9 @@ export function touching(a, b) {
 }
 
 const HARD = 2.5;      // m/s²: braking a passenger minds
-const EMERGENCY = 2.2; // m/s²: steady braking asked for from outside, that leaves no gentler way
+const EMERGENCY = 1.6; // m/s²: steady braking asked for from outside that can end in more than HARD, late as it always starts
 const CRAWL = 3;       // m/s
+const JOLT = 3.5;      // m/s³: a change of speed sudden enough to be felt
 
 // Metres to the bumper of the nearest car in front, in the lane or just about.
 function aheadOf(state, others) {
@@ -76,7 +77,7 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
     style, seed, frames: 0, distance: 0, stops: 0, stopped: 0, longestStop: 0, stuck: 0,
     pull: 0, brake: 0, sideways: 0, jerk: 0, sideJerk: 0, over: 0, offset: 0, wobble: 0,
     red: 0, contacts: 0, strayed: 0, changes: 0, silentChanges: 0,
-    turns: [], turnFast: 0, blinkerFlicker: 0, emptyBlinks: 0, plannerMs: 0, trafficMs: 0, junctionBlocked: 0, sameWay: 0, lost: 0, hard: [], worst: {},
+    turns: [], turnFast: 0, blinkerFlicker: 0, emptyBlinks: 0, plannerMs: 0, trafficMs: 0, junctionBlocked: 0, sameWay: 0, lost: 0, hard: [], jolts: [], worst: {},
   };
   const top = (key, value, time) => { if (value > seen[key]) { seen[key] = value; seen.worst[key] = +time.toFixed(1); } };
   let where = network.nearest(state.x, state.z, state.heading), seg = network.segment(where.id);
@@ -109,19 +110,22 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
     if (accel.length > 13) { accel.shift(); side.shift(); }
     top('pull', a, now); top('brake', -a, now); top('sideways', Math.abs(s), now);
     if (accel.length === 13) {
-      top('jerk', Math.abs(accel[12] - accel[0]) / 0.2, now);
+      const jerk = Math.abs(accel[12] - accel[0]) / 0.2;
+      top('jerk', jerk, now);
+      if (jerk > JOLT) seen.jolts.push({ t: +now.toFixed(2), jerk });
       top('sideJerk', Math.abs(side[12] - side[0]) / 0.2, now);
     }
     // Hard braking, and whether anything outside the car called for it.
     need.push(others.length || seg.light ? asked(state, others, seg, where, network, now) : { rate: 0 });
     if (need.length > 90) need.shift();
     if (-a > HARD) {
-      if (!hard) seen.hard.push(hard = { t: +now.toFixed(1), brake: 0, cause: null, said: null });
+      if (!hard) seen.hard.push(hard = { t: +now.toFixed(2), brake: 0, needed: 0, cause: null, said: null });
       hard.brake = Math.max(hard.brake, -a);
       const worst = need.reduce((x, y) => (y.rate > x.rate ? y : x));
-      if (worst.rate > EMERGENCY) hard.cause = worst.cause;
+      if (worst.rate > EMERGENCY && worst.rate > hard.needed) { hard.cause = worst.cause; hard.needed = worst.rate; }
       hard.said ??= planner.emergency;
-    } else if (a > -1) hard = null;
+    } else if (a > -0.2) hard = null;
+    if (hard) hard.end = +now.toFixed(2);
     seen.distance += v * DT;
     if (Math.abs(v) > 0.3) {
       if (!(v < CRAWL && aheadOf(state, others) < 12)) driving += DT; // creeping in a queue is waiting
@@ -226,7 +230,6 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
   seen.driving = driving;
   seen.stretches = visits.length;
   seen.repeats = visits.filter((v, n) => visits.some((w, m) => m < n && w.key === v.key && v.t - w.t < 600)).length;
-  seen.needless = seen.hard.filter(h => !h.cause);
   const gaps = seen.turns.map(t => t.sinceLast).filter(g => g !== null), full = seen.turns.map(t => t.startToStart).filter(g => g !== null);
   Object.assign(seen, {
     shortestGap: Math.min(...gaps), longestGap: Math.max(...gaps), longestCycle: Math.max(...full), sinceTurn: driving - (lastTurn?.driveEnd ?? 0),

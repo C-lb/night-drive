@@ -65,9 +65,12 @@ const MOST_SIDEWAYS = 2.4;
 
 // Coming back to a lane
 const SECOND_THOUGHTS = 8;   // seconds driving towards a lane before it thinks again
+const IN_LANE = { metres: 1.7, radians: 0.4 }; // off its middle and direction: still in it
+const FIRMLY = 3.2;          // m/s² sideways, at most, to stay in it
 const SLOWING = 2.2;         // m/s², down to a speed at which it can steer back
 const LEAVING_ROAD = 2;      // m/s sideways, out of its lane, that call for more than that
 const FAR_OUT = 6;           // metres, and so does being this far from any lane going its way
+const KERB = 4.5;            // metres from the middle of the nearest lane, whichever way that goes: off the road
 const BLOCKED = 2.5;         // seconds pushing against something before it tries the other way
 const STUCK = 9.8, LOST = 28; // seconds without getting anywhere, and of trying to get back in lane
 
@@ -89,6 +92,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   let asked = null;           // the light asked for last
   let approach = null;        // the lane it was on
   let overrun = null;         // a red line it could not stop at
+  let late;                   // the line that was too near to stop at calmly when it took over; undefined until it has looked
   let goingOn = null;         // a light it is too late to stop for
   let stopping = null;        // a light it means to stop for although it is still green
   let lights = { id: null };
@@ -426,7 +430,11 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (least + v * (PROMISE - signalled + 0.5) > room) pacer.demand(0, '');
       return true;
     };
-    const sudden = asked === null ? 'taking over late' : null; // it has yet to pass its first line
+    // The first line after it takes over may be too near to stop at calmly. That is
+    // settled when it first looks, and holds until it has stopped or is over it.
+    if (late === undefined) late = slowingDistance(v, a, 0, LIGHT_BRAKE, 1.3) > room ? id : null;
+    if (v < 0.01) late = null;
+    const sudden = late === id ? 'taking over late' : null;
     const stop = (brake, why, emergency = sudden) => { if (!waitForBlinker()) pacer.reach(id, 0, room + (sudden ? 0.4 : 0), brake, why, { emergency }); };
 
     if (line.seg.light) {
@@ -497,16 +505,22 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     return passes ? Infinity : room;
   }
 
+  // Anywhere in the lane, pointing roughly along it. Such a car can wait where it is.
+  const inLane = (left, off) => Math.abs(left + AXLE * Math.sin(off)) < IN_LANE.metres && Math.abs(off) < IN_LANE.radians;
+
   // A curve from here onto the path, if there is one that is comfortable now and
-  // no longer than `room`.
+  // no longer than `room`. From in the lane it may go on over the stop line: if the
+  // light is red it waits there first.
   function findBlend(state, room) {
     const rear = rearOf(state), v = Math.max(0, state.speed);
     const spot = path.project(rear.x, rear.z, u, true), off = wrap(state.heading - spot.heading);
     if (Math.abs(off) > 0.95 || Math.abs(spot.left) > 14) return false;
-    const near = Math.abs(spot.left) < 0.6 && Math.abs(off) < 0.25; // as good as in it
+    const near = inLane(spot.left, off);
     if (near) room = Infinity;
     const slope = Math.tan(off);
-    for (let length = Math.max(7, 2 * v); length < Math.min(95, room); length *= 1.2) {
+    // In the middle of a turn the bend is there anyway. Pointing out of its lane at
+    // speed, it takes a firm turn of the wheel to stay near it.
+    for (const firm of near ? [false, true] : [false]) for (let length = Math.max(7, 2 * v); length < Math.min(95, room); length *= 1.2) {
       path.blend(spot.u, length, spot.left, slope);
       let most = 0, widest = 0, bend = 0;
       for (let n = 0; n <= 16; n++) {
@@ -516,8 +530,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
         widest = Math.max(widest, Math.hypot(x - base.x, z - base.z));
         bend = Math.max(bend, Math.abs(base.curvature));
       }
-      // In the middle of a turn the bend is there anyway.
-      const allowed = near ? clamp(bend * v * v + 0.7, 1.6, 3.2) : 1.6;
+      const allowed = firm ? FIRMLY : near ? clamp(bend * v * v + 0.7, 1.6, 3.2) : 1.6;
       if (most > 0.17 || most * v * v > allowed || widest > Math.abs(spot.left) + 2) continue;
       u = spot.u;
       blendCap = Math.sqrt((near ? 2.4 : 1.9) / Math.max(most, 1e-4));
@@ -568,54 +581,89 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     return null;
   }
 
-  // Slows down, then makes for a lane, backing up first if that is quicker.
+  // Where the rear axle is, seen from the path.
+  function whereabouts(state) {
+    const rear = rearOf(state), spot = path.project(rear.x, rear.z, u, true);
+    return { u: spot.u, left: spot.left, off: wrap(state.heading - spot.heading) };
+  }
+
+  // What to call it when it has to brake hard for where it is or where it is heading.
+  function wrongWith({ x, z, heading, speed }, off) {
+    const isOff = ahead => {
+      const at = [x + Math.sin(heading) * ahead, z + Math.cos(heading) * ahead];
+      return [0, 1, 2, 3].every(n => Math.abs(network.nearest(...at, heading + n * Math.PI / 2).offset) > KERB);
+    };
+    if (isOff(0) || isOff(speed)) return 'off the road';
+    // In a lane that goes the other way, even if it has set its mind on one that doesn't.
+    const across = turned => Math.abs(network.nearest(x, z, heading + turned).offset);
+    return Math.cos(off) < 0 || (across(Math.PI) < IN_LANE.metres && across(0) > 3) ? 'facing the wrong way' : 'leaving its lane';
+  }
+
+  // Slows down, then makes for a lane, backing up first if that is quicker. In its
+  // lane and short of a line where it has to stop, it waits before it does either.
   function recover(dt, time, state, others) {
     const v = state.speed;
     recovery.since += dt;
+    const waits = () => {
+      const at = whereabouts(state);
+      return inLane(at.left, at.off) && Number.isFinite(roomToLineUp(time, v));
+    };
+    // It meant to back up, but by the time it has slowed down it is in its lane.
+    if (recovery.way?.back > 0 && recovery.backed === 0 && v > -0.01 && waits()) recovery.way = null;
     if (!recovery.way) {
       takeNearest(state);
       extend();
       if (v > -0.05 && findBlend(state, roomToLineUp(time, v))) return backInLane(v);
-      if (v < CREEP + 0.5) chooseRejoin(time, state);
+      if (v < CREEP + 0.5 && !waits()) chooseRejoin(time, state);
     } else if (recovery.since > SECOND_THOUGHTS && recovery.backed >= recovery.way.back) chooseRejoin(time, state);
     extend();
     const backing = recovery.way && recovery.backed < recovery.way.back;
     const room = roomToLineUp(time, v);
     if (recovery.way && !backing && room < 1 && recovery.since > 1) chooseRejoin(time, state); // a light has changed
     if (!backing && v > -0.05 && findBlend(state, room)) return backInLane(v);
-    const rear = rearOf(state), spot = path.project(rear.x, rear.z, u, true);
+    const spot = whereabouts(state);
     u = spot.u;
     reason = 'Getting back in lane';
     indicator = null;
-    if (backing) {
+    if (backing && v <= 0.01 && recovery.rolling) { // stopped, somewhere further on: does it still have to?
+      recovery.rolling = false;
+      pacer.reset();
+      chooseRejoin(time, state);
+      return null;
+    }
+    if (backing && v <= 0.01) {
       recovery.backed -= Math.min(0, v) * dt;
       recovery.since = 0;
       recovery.blocked = v > -0.2 ? recovery.blocked + dt : 0;
       if (inTheWay(state, others, false) || recovery.blocked > BLOCKED) { recovery.way = { back: 0, wheel: 0 }; recovery.blocked = 0; }
-      const steer = steerFor(backingBend(recovery.way.wheel, spot.left, wrap(state.heading - spot.heading)), 0);
-      if (v > 0.01) { recovery.up = 0; return { throttle: 0, brake: 0.9, steer }; }
+      const steer = steerFor(backingBend(recovery.way.wheel, spot.left, spot.off), 0);
       recovery.up += dt;
       const pressed = v < -0.02 || recovery.up > PEDAL_UP + 0.05; // it has to come up before it means reverse
       return { throttle: 0, brake: pressed ? clamp((BACK_UP + v) * 1.5, 0.02, 1) : 0, steer };
     }
     recovery.up = 0;
-    const bend = towardsLane(spot.left, wrap(state.heading - spot.heading));
+    const bend = towardsLane(spot.left, spot.off);
     const gentle = Math.min(1, 3.4 / Math.max(0.01, v * v * Math.abs(bend)));
     const steer = steerFor(bend * gentle, v);
     if (v < -0.02) return { throttle: 0.9, brake: 0, steer };
     const someone = inTheWay(state, others, true);
-    if (recovery.way) {
+    if (backing) recovery.rolling = true;
+    else if (recovery.way) {
       recovery.blocked = v < 0.2 && !someone && room >= 1 ? recovery.blocked + dt : 0;
       if (recovery.blocked > BLOCKED) { recovery.way = { back: 4, wheel: 0 }; recovery.backed = recovery.blocked = 0; }
     }
     pacer.begin(v);
-    const astray = Math.abs(spot.left) > 1 && v * Math.sin(wrap(state.heading - spot.heading)) * Math.sign(spot.left) > LEAVING_ROAD;
+    const astray = Math.abs(spot.left) > 1 && v * Math.sin(spot.off) * Math.sign(spot.left) > LEAVING_ROAD;
     const farOut = Math.abs(spot.left) > FAR_OUT && v > 8;
     if (someone) pacer.demand(-Math.max(1.5, v * v / 3), '', 20, 'someone in the way');
-    else if (v > CREEP + 0.5) pacer.demand(astray ? -5 : farOut ? -4 : -SLOWING, '', astray || farOut ? 15 : 4, 'off the road');
+    else if (v > CREEP + 0.5) pacer.demand(astray ? -5 : farOut ? -4 : -SLOWING, '', astray || farOut ? 15 : 4, astray || farOut ? wrongWith(state, spot.off) : null);
     if (room < 1) pacer.demand(-Math.max(1, v * v / 2), '', 10, 'a red light');
     else if (Number.isFinite(room) && v > 1.5) pacer.reach('line up', 0, room, LATE_BRAKE, '', { emergency: 'a red light' });
-    pacer.demand(clamp((CREEP - v) * 1.5, -SLOWING, 2), '', 4);
+    if (backing) {
+      pacer.demand(-clamp(v * 4, 0.8, FIRM), '', 8);
+      if (v > 1 && wrongWith(state, spot.off) === 'off the road') pacer.demand(-4, '', 15, 'off the road');
+    }
+    else pacer.demand(clamp((CREEP - v) * 1.5, -SLOWING, 2), '', 4);
     const before = pacer.acceleration, a = pacer.step(dt, 6);
     if (v < 0.02 && a <= 0) return { throttle: 0, brake: 0.3, steer };
     return { ...pedalsFor(a + (a - before) / dt * PEDAL_LAG, v), steer };
@@ -781,6 +829,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     signalled = 0;
     dark = BETWEEN;
     change = plan = approach = asked = overrun = goingOn = stopping = indicator = null;
+    late = undefined;
     lights = { id: null };
     recovery = { since: 0, way: null, backed: 0, up: 0, blocked: 0 };
     takeNearest(state);

@@ -21,6 +21,7 @@ const PACE = [0.82, 0.98];                 // share of the limit; each driver ha
 const TURNS = 0.3;                         // how often one turns off where it can
 const SIGNAL = 55;                         // metres before the line
 const LIGHT_BRAKE = 2, HARD_BRAKE = 2.9;   // m/s²
+const TOO_LATE = 4;                        // m/s²: having decided to cross, it doesn't brake harder than this after all
 const LINE_GAP = [0.8, 2];                 // metres from nose to line
 const DIVE = 0.0065, LEAN = 0.009, SPRING = 6; // the body: radians per m/s², and how fast it follows
 const WAKE = 0.6;                          // seconds to notice that it can go
@@ -98,11 +99,12 @@ export function createTraffic(network, { seed, count }) {
         const colour = network.lightState(light, time), turning = way.seg.turn !== 'straight';
         const eta = nose / Math.max(3, turning ? (v + Math.min(v, way.seg.limit)) / 2 : v * 0.9);
         const then = network.lightState(light, time + Math.min(eta, 8));
-        if (goingOn === id && then === 'red') goingOn = null;
+        if (goingOn === id && then === 'red' && v * v / (2 * TOO_LATE) < room) goingOn = null;
         const late = network.lightState(light, time + Math.min(eta * 1.1 + 0.3, 8)); // if it takes a little longer
         if (goingOn !== id && (colour !== 'green' || late !== 'green')) {
           const atEase = slowingDistance(v, a, 0, HARD_BRAKE, 5) < room + 0.5;
-          if (colour === 'red' || late === 'red' || v < 0.5 || atEase) {
+          // Green by the time it gets there is no good if there is a red before it.
+          if (colour === 'red' || late !== 'amber' || v < 0.5 || atEase) {
             pacer.reach(id, 0, room, colour === 'red' ? LIGHT_BRAKE : HARD_BRAKE, 'light', { emergency: 'a light' });
             if (v < 0.01 && room < 4) { // near enough, no creeping up
               pacer.demand(-0.5, 'light');

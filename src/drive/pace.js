@@ -128,7 +128,7 @@ export function createPacer() {
       theirs = slowed === null ? 0 : theirs + (slowed - theirs) * Math.min(1, 4 * frame);
       before = speed;
       const room = gap - FEEL.gap;
-      if (speed < 0.3 && v < 0.6 && room < 1.5) return demand(-0.5, why);
+      if (speed < 0.3 && v < 0.6 && room < 1.5) return demand(-0.5, why, LET_GO);
       close = speed < 0.3 && (close || v * v > 7 * Math.max(0.3, room));
       if (speed < 0.3) { this.reach('lead', 0, close ? gap - 1.5 : room, FEEL.follow + 0.4, why, { emergency }); return; }
       const closing = v - speed;
@@ -137,6 +137,8 @@ export function createPacer() {
       // The steady braking that is just enough if it goes on as it is, or on slowing.
       const near = Math.max(0.3, gap * 0.4 - 1, gap - FEEL.gap * 0.7 - speed);
       let need = closing > 0 ? closing * closing / (2 * near) : 0;
+      // Rather than brake hard to keep its distance, it comes closer for a while.
+      if (need * 1.1 > FIRM) need = Math.max(FIRM / 1.1, closing * closing / (2 * Math.max(0.3, gap - FEEL.gap * 0.7)));
       if (theirs > 0.5) need = Math.max(need, v * v / (2 * (near + speed * speed / (2 * theirs))));
       demand(-Math.min(HARDEST, Math.max(1.3, need * 1.1), -ease), why, Math.max(FEEL.jerk, Math.min(10, need * 1.8)), emergency);
     },
@@ -146,8 +148,12 @@ export function createPacer() {
       frame = dt;
       for (const [key, plan] of slowing) if (!plan.asked) slowing.delete(key);
       if (v < 0.005) a = Math.max(a, -FEEL.touchdown); // standing: nothing left to ease off
+      const was = a;
       a = Math.max(a - jerk * dt, Math.min(a + (want > 0 ? eager : Math.max(FEEL.jerk, jerk)) * dt, want));
-      hardFor = a < -FIRM - 0.05 ? cause ?? hardFor : null; // still for the same while it eases off
+      // The car is a moment ahead of this as the brake comes on, and behind as it
+      // eases off. All that while it is for the same.
+      if (cause && a < -FIRM + 0.4) hardFor = cause;
+      else if (a > -FIRM - 0.05 && !(a > was && a < -FIRM + 0.15)) hardFor = null;
       return a;
     },
   };

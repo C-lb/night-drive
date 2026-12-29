@@ -3,7 +3,7 @@ import { createCityNetwork } from '../src/drive/cityNetwork.js';
 import { createCityPlan } from '../src/drive/cityPlan.js';
 import { createTraffic } from '../src/drive/traffic.js';
 import { drive, touching, wrap } from './driving.js';
-import { expectGoodDrive } from './goodDrive.js';
+import { LONGEST_GAP, expectGoodDrive } from './goodDrive.js';
 
 const DT = 1 / 60;
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -136,6 +136,34 @@ describe('traffic', () => {
     expect(patient).toBeGreaterThan(20);
   }, 20000);
 
+  test('a light that will be green again soon is no reason to run it now', () => {
+    // Amber for 3s, red for only 2s: from some distances a car would arrive just as it turns green.
+    let hardest = 0, reds = 0, crossings = 0;
+    for (let k = 0; k < 24; k++) {
+      const base = createCityNetwork(createCityPlan(k, 'newyork')), p = base.segment('lane/0/0/+z/0').points[6];
+      const cycle = 11 + k / 4, colour = t => (t % cycle < cycle - 5 ? 'green' : t % cycle < cycle - 2 ? 'amber' : 'red');
+      // The streets across stay red, so that nobody is ever in the way.
+      const network = { ...base, requestGreen() {}, lightState: (id, t) => (id.endsWith('z') ? colour(t) : 'red') };
+      const me = { x: p.x + 2000, y: 0, z: p.z, heading: 0, speed: 0 }, traffic = createTraffic(network, { seed: k, count: 4 }), was = new Map();
+      for (let n = 0; n < 60 * 60; n++) {
+        const time = n * DT;
+        traffic.update(DT, time, me);
+        for (const c of traffic.cars) {
+          const last = was.get(c), spot = network.nearest(c.x, c.z, c.heading), seg = network.segment(spot.id);
+          const over = seg.kind !== 'lane' || spot.s + 2.15 > seg.length;
+          if (last && far(last, c) < 1) {
+            hardest = Math.max(hardest, (last.speed - c.speed) / DT);
+            if (over && !last.over && seg.kind === 'lane') { crossings++; if (colour(time) === 'red') reds++; }
+          }
+          was.set(c, { x: c.x, z: c.z, speed: c.speed, over });
+        }
+      }
+    }
+    expect(crossings).toBeGreaterThan(30);
+    expect(reds).toBe(0);
+    expect(hardest).toBeLessThan(4);
+  });
+
   test('none asked for is none', () => {
     expect(watch({ count: 0, seconds: 1 }).traffic.cars).toEqual([]);
   });
@@ -144,7 +172,7 @@ describe('traffic', () => {
 describe.each(['hongkong', 'newyork'])('driving itself in %s, with traffic', style => {
   test.each([1, 2])('10 minutes, seed %s', seed => {
     const seen = drive({ style, seed, minutes: 10, cars: 20, createTraffic });
-    expectGoodDrive(seen, 75); // two or three more red lights than it reckoned with
+    expectGoodDrive(seen, LONGEST_GAP.traffic); // two or three more red lights than it reckoned with
     expect(seen.junctionBlocked, JSON.stringify(seen.worst)).toBeLessThan(30);
     expect(seen.plannerMs).toBeLessThan(1);
     expect(seen.trafficMs).toBeLessThan(5); // the goal is 1; loose, for a busy machine
