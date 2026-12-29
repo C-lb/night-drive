@@ -25,7 +25,7 @@ export const hongkong = {
     slow: 0.25,
     medianFence: true,
     railings: 0.55,                  // share of kerb sides with a fence near the junction
-    lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffd6a8, power: 46, junction: { reach: 5, share: 1.3 } },
+    lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffd6a8, power: 46, junction: { reach: 5, share: 0.8 } },
     parked: { share: 0.5, kinds: { taxi: 3, saloon: 4, van: 3, minibus: 1, hatch: 3 } },
     steam: 0.35,
   },
