@@ -50,11 +50,13 @@ async function start() {
   const made = await createRenderer(document.querySelector('#view'));
   if (!made.ok) return panel.fail('This browser can\u2019t show the city', `${BROWSERS} ${made.reason}`, 'Try again');
   const { renderer } = made, audio = createAudio(), interfaceRoot = document.querySelector('#interface');
-  let running = null;
+  let running = null, mode = null; // null, 'start', 'driving', 'paused', or 'stopped' for good
   const stopped = () => {
     running?.();
+    mode = 'stopped';
     audio.setPlaying(false);
     interfaceRoot.hidden = true;
+    document.body.removeAttribute('data-faded');
     panel.fail('The drive stopped', 'Something went wrong while drawing. Reload to start again.');
   };
   renderer.onDeviceLost = info => { console.error('The graphics device was lost.', info); stopped(); };
@@ -71,14 +73,15 @@ async function start() {
   session = createSession({ plan, seed, solidsNear: solids, onEvent });
   stage.remember(session.state, session.cars);
 
-  // ---- What is going on: 'start', 'driving' or 'paused' ----
+  // ---- What is going on ----
   const input = createInput(window), music = createMusic(), flight = createFlight(session.network, plan);
   const display = createDisplay(interfaceRoot, { onFsd: toggleFsd, onPause: () => go('paused') });
   const startScreen = createStartScreen(interfaceRoot, { choices, onStart: begin }), pauseScreen = createPauseScreen(interfaceRoot, { onResume: () => go('driving'), onLeave: () => go('start') });
   createMusicCard(display.cards, music);
-  let mode = null, flying = params.has('fly'), spot = null, override = null, timeScale = 1, busy = false, last = null, still = 0;
+  let flying = params.has('fly'), spot = null, override = null, timeScale = 1, busy = false, last = null, still = 0;
 
   function go(next) {
+    if (mode === 'stopped') return;
     startScreen.hide();
     pauseScreen.hide();
     display.show();
@@ -110,7 +113,7 @@ async function start() {
   function toggleFsd() { session.setFsd(!session.fsd, input.read(0)); }
 
   function onEvent(name, value) {
-    if (name === 'moved') { stage.cut(); return; }
+    if (name === 'moved') { stage.cut(); if (value && mode === 'driving') display.say('Back in the lane'); return; }
     if (name === 'hit') { audio.thud(value); return; }
     if (mode === 'driving') { audio.chime(name === 'fsd'); display.touch(); }
   }

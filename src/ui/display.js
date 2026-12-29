@@ -49,12 +49,13 @@ export function createDisplay(root, { onFsd, onPause }) {
     setAway(on) { away = on; fade.touch(now); },
     get away() { return away; },
     say(text) { note.textContent = text; note.toggleAttribute('data-shown', true); noteEnds = now + NOTE; },
-    // Once a frame. shown: from displayOf(); time: seconds on the page's clock; keep: don't fade
+    // Once a frame. shown: from displayOf(); time: seconds on the page's clock; keep: don't
+    // fade, or hide, as a screen is open
     update(shown, time, keep) {
       now = time;
       if (now > noteEnds) note.toggleAttribute('data-shown', false);
       const typing = document.activeElement?.matches('input:not([type=radio])') && driving.contains(document.activeElement);
-      show.faded(away || !fade.shown(now, keep || typing));
+      show.faded(!fade.shown(now, keep || typing) || (away && !keep));
       if (driving.hidden || this.faded) return;
       show.speed(shown.speed); show.unit(shown.unit); show.limit(shown.limit); show.lit(shown.lit); show.fsd(shown.fsd);
       show.turn(shown.turn); show.doing(shown.next && shown.doing === 'Driving' ? shown.next : shown.doing);
