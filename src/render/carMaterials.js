@@ -33,7 +33,7 @@ export function createCarMaterials(shading) {
     }),
     glass: make('glass', ({ edge, lit, seen }) => vec3(0.004, 0.005, 0.006).add(lit.mul(0.008)).add(seen.mul(edge.mul(0.8).add(0.1))), 0.5),
     trim: make('trim', ({ edge, lit, seen }) => vec3(0.045).mul(lit).add(seen.mul(edge.mul(0.25).add(0.025))), 3),
-    tyre: make('tyre', ({ edge, lit, seen }) => vec3(0.09).mul(lit).add(vec3(0.02, 0.0135, 0.0125)).add(seen.mul(edge.mul(0.15).add(0.01))), 4),
+    tyre: make('tyre', ({ edge, lit, seen }) => vec3(0.17).mul(lit).add(vec3(0.038, 0.029, 0.028)).add(seen.mul(edge.mul(0.15).add(0.01))), 4),
     rim: make('rim', ({ edge, lit, seen }) => vec3(0.42, 0.43, 0.45).mul(lit).add(seen.mul(edge.mul(0.5).add(0.3)))),
     plates: make('plates', ({ lit }) => lin(0xf0e6b8).mul(lit).mul(0.8).add(0.02)),
     lights: make('lights', ({ lit, seen }) => lin(0xfff4e2).mul(u.head.mul(9)).add(vec3(0.3).mul(lit)).add(seen.mul(0.3))),

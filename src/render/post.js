@@ -80,7 +80,7 @@ export function createPost(renderer, scene, camera, shading, mirror) {
     return sum.rgb.div(sum.a).max(0);
   });
   const steady = pass('steady', () => {
-    const at = uv(), here = squash(now.sample(at).level(0).rgb.min(vec3(60))).toVar(), sum = vec3(0).toVar(), square = vec3(0).toVar(), motion = moved.sample(at).level(0).xy.toVar();
+    const at = uv(), here = squash(now.sample(at).level(0).rgb.min(vec3(60))).toVar(), sum = vec3(0).toVar(), square = vec3(0).toVar(), motion = moved.sample(at).level(0).xy.toVar(), own = motion.div(texel).length().toVar();
     for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) {
       const near = at.add(vec2(x, y).mul(texel)), c = toY(squash(now.sample(near).level(0).rgb.min(vec3(60)))).toVar();
       sum.addAssign(c);
@@ -92,7 +92,12 @@ export function createPost(renderer, scene, camera, shading, mirror) {
     const off = abs(before.sub(mean).div(spread)), most = max(off.x, max(off.y, off.z)), held = mean.add(before.sub(mean).div(max(most, 1)));
     const inside = step(0, from.x).mul(step(from.x, 1)).mul(step(0, from.y)).mul(step(from.y, 1)), speed = motion.div(texel).length();
     const share = max(mix(0.06, 0.14, saturate(speed.div(24))), max(fresh, inside.oneMinus()));
-    return vec4(expand(mix(toRgb(held), here, share)).max(0), 1);
+    // The alpha holds how fast a place moved across the picture, in pixels. Road that moves,
+    // where something nearly still was a frame ago, has just come out from behind the car.
+    // What was there before is the car, and would trail after it.
+    const pastSpeed = [[1.5, 1.5], [-1.5, 1.5], [1.5, -1.5], [-1.5, -1.5]].map(([x, y]) => past.sample(from.add(vec2(x, y).mul(texel))).level(0).a).reduce((a, b) => min(a, b));
+    const uncovered = saturate(own.sub(pastSpeed).div(own.add(0.01)).sub(0.3).mul(4)).mul(saturate(own.sub(1).div(2)));
+    return vec4(expand(mix(toRgb(mix(held, mean, uncovered)), here, max(share, uncovered.mul(0.4)))).max(0), own);
   });
 
   // ---- Bloom ----
