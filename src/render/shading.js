@@ -53,9 +53,12 @@ export function createShading({ look, light, noise, around, lamp }) {
     return vec3(1, 0.05, 0.02).mul(u.brake.mul(0.75).add(0.25)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.75))).mul(float(4.2).div(far.add(0.9)));
   });
 
+  // The town's glow in the haze round tall buildings, above the light of the streets
+  const aloft = p => lin(sky.low).mul(smoothstep(12, 45, p.y)).mul(sky.aloft ?? 0);
+
   // What reaches a surface at p that faces n
   const lightOn = Fn(([p, n]) => {
-    const fromSky = mix(lin(sky.ambient.down), lin(sky.ambient.up), n.y.mul(0.5).add(0.5));
+    const fromSky = mix(lin(sky.ambient.down), lin(sky.ambient.up), n.y.mul(0.5).add(0.5)).add(aloft(p));
     const from = p.add(n.mul(1.7)).toVar(), all = lightAt(from).toVar();
     // The lights of many signs add up to beige. On walls some of what they share, which is
     // white, is left out, so that the strongest colour shows.
@@ -109,7 +112,7 @@ export function createShading({ look, light, noise, around, lamp }) {
     return now.xy.div(now.w).sub(then.xy.div(then.w)).mul(vec2(0.5, -0.5));
   };
 
-  return { u, look, grain, noiseAt, lightAt, lightOn, brakeGlow, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
+  return { u, look, grain, noiseAt, lightAt, lightOn, brakeGlow, aloft, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
 }
 
 // Turns [x, y, z] about X by pitch and then about Y by yaw, as in city/content.js

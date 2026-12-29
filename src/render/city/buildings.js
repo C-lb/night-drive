@@ -133,6 +133,13 @@ function build(plan, look, content, plot, name, district) {
   roofTop(content, d, frame, s0 + 1, s1 - 1 - cut, depth, upTo + base, kind, over);
   if (!podium || rng() < 0.5) parapet(content, frame, s0, s1 - cut, over, lower + base, tint);
 
+  if (kind.rim) {
+    const side = (s, yaw) => ({ frame: createFrame(...flat(frame.at(s, yaw < 0 ? -depth : over)), frame.yaw + yaw, depth + over), from: 0, to: depth + over, out: 0 });
+    const sideWalls = corner ? [side(s0, -Math.PI / 2)] : [side(s0, -Math.PI / 2), side(s1, Math.PI / 2)];
+    const own = diceFor(plan, `rim/${name}`);
+    if (own.chance(kind.rim)) rim(content, own, look, [...fronts.map(f => ({ ...f, out: podium ? -setback : over })), { frame: rear(frame, s1, depth), from: 0, to: width, out: 0 }, ...sideWalls], base + upTo, setback);
+  }
+
   const sites = [];
   for (const front of fronts) {
     const out = over;
@@ -229,6 +236,17 @@ function edgeLights(content, { pick, rng }, frame, from, to, out, y0, y1) {
   }
   const [x, , z] = frame.at((from + to) / 2, out + 0.08);
   content.box(KIND.edge, colour, x, y1 + 0.1, z, to - from, 0.25, 0.2, frame.yaw);
+}
+
+// A line of light round the edge of a roof, and red lamps on the corners of tall ones
+function rim(content, { pick }, look, edges, y, inset) {
+  const colour = pick(look.rims);
+  for (const { frame, from, to, out } of edges) {
+    const a = from + inset * 0.5, b = to - inset * 0.5, [x, , z] = frame.at((a + b) / 2, out + 0.04);
+    if (b - a < 1) continue;
+    content.box(KIND.edge, colour, x, y + 0.97, z, b - a, 0.12, 0.14, frame.yaw);
+    if (y > 60) { const [c, , e] = frame.at(b - 0.4, out - 0.4); content.box(KIND.lamp, 0xff2a1a, c, y + 1.3, e, 0.35, 0.45, 0.35, frame.yaw); }
+  }
 }
 
 function roofTop(content, { rng, chance, pick, between }, frame, s0, s1, depth, y, kind, over) {

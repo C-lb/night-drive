@@ -7,7 +7,7 @@ import { falling, flat, hash1, hash2, lin, toLinear } from '../shading.js';
 import { linear } from './lightGrid.js';
 
 export function createWallMaterial(shading, facades) {
-  const { look, noiseAt, lightOn, seenAlong } = shading;
+  const { look, noiseAt, lightOn, aloft, seenAlong } = shading;
   const a = attribute('a', 'vec4'), b = attribute('b', 'vec4'), c = attribute('c', 'vec4'), tint = flat(toLinear(attribute('tint', 'vec4').xyz));
   const yaw = a.w, right = vec3(yaw.cos(), 0, yaw.sin().negate()), local = attribute('position', 'vec3');
   const position = a.xyz.add(right.mul(local.x.mul(b.x))).add(vec3(0, local.y.mul(b.y), 0));
@@ -60,7 +60,7 @@ export function createWallMaterial(shading, facades) {
       const room = mix(near, plain, smoothstep(70, 170, far)).mul(lampOf(fract(r.mul(17.3)))).mul(mix(0.22, 1, pow(v, 1.6))).mul(1.15);
 
       const bounce = seenAlong(p, reflect(view, n)), edge = pow(into.min(1).oneMinus(), 5).mul(0.9).add(0.06), dusty = streak.mul(grime).mul(0.4);
-      colour.assign(mix(colour, room.mul(on).mul(dusty.oneMinus()).add(vec3(0.004, 0.005, 0.007)).mul(edge.oneMinus()).add(bounce.mul(edge)).add(lit.mul(dusty.mul(0.05))), glass));
+      colour.assign(mix(colour, room.mul(on).mul(dusty.oneMinus()).add(vec3(0.004, 0.005, 0.007)).mul(edge.oneMinus()).add(bounce.mul(edge)).add(aloft(p).mul(q.mul(0.2).add(0.16))).add(lit.mul(dusty.mul(0.05))), glass));
     });
     return colour;
   });

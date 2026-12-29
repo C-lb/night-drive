@@ -49,7 +49,8 @@ export const hongkong = {
   },
   draw: { faces: {}, shopBacks: {}, shopFronts: {} },
 
-  // Building types, with the names of their `faces`.
+  // Building types, with the names of their `faces`. `rim` is how often a line of light runs
+  // round the edge of the roof.
   kinds: {
     tonglau: {
       floors: [5, 9], floor: 3.3, bay: 2.9, width: [6, 12], depth: [12, 17], ground: 4.4,
@@ -59,22 +60,22 @@ export const hongkong = {
     composite: {
       floors: [10, 17], floor: 3, bay: 3, width: [11, 20], depth: [14, 18], ground: 4.6,
       faces: ['caged', 'flats', 'shophouseBalcony'], tints: [...PLASTER, ...TILE], grime: [0.4, 1], lit: [0.35, 0.65],
-      ledges: 1, ledge: [0.1, 0.3], units: 0.75, cages: 0.2, pipes: 3, laundry: 0.12, overhang: 0.3, canopy: 0.6, scaffold: 0.06, roof: 'huts',
+      ledges: 1, ledge: [0.1, 0.3], units: 0.75, cages: 0.2, pipes: 3, laundry: 0.12, overhang: 0.3, canopy: 0.6, scaffold: 0.06, roof: 'huts', rim: 0.45,
     },
     pencil: {
       floors: [20, 34], floor: 3, bay: 3.1, width: [8, 13], depth: [13, 17], ground: 5, podium: [2, 4],
       faces: ['flats', 'bayWindow'], tints: TILE, grime: [0.1, 0.6], lit: [0.35, 0.65],
-      ledges: 0, ledge: [0.1, 0.2], units: 0.45, cages: 0, pipes: 1, laundry: 0.04, overhang: 0, canopy: 0.7, scaffold: 0.03, roof: 'plant',
+      ledges: 0, ledge: [0.1, 0.2], units: 0.45, cages: 0, pipes: 1, laundry: 0.04, overhang: 0, canopy: 0.7, scaffold: 0.03, roof: 'plant', rim: 0.75,
     },
     commercial: {
       floors: [9, 19], floor: 3.5, bay: 3.2, width: [11, 22], depth: [14, 18], ground: 5, podium: [2, 3],
       faces: ['ribbon', 'grid', 'curtain'], tints: [...TILE, ...GLASS], grime: [0.05, 0.5], lit: [0.35, 0.75],
-      ledges: 0, ledge: [0.1, 0.25], units: 0.12, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.8, scaffold: 0.05, roof: 'plant',
+      ledges: 0, ledge: [0.1, 0.25], units: 0.12, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.8, scaffold: 0.05, roof: 'plant', rim: 0.8,
     },
     office: {
       floors: [24, 44], floor: 3.9, bay: 1.6, width: [24, 38], depth: [17, 22], ground: 7.5, podium: [1, 3],
       faces: ['curtain', 'fins', 'grid'], tints: GLASS, grime: [0, 0.15], lit: [0.35, 0.8],
-      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.5, scaffold: 0, roof: 'crown', edgeLight: 0.55, lobby: true,
+      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.5, scaffold: 0, roof: 'crown', edgeLight: 0.55, rim: 1, lobby: true,
     },
     lowhouse: {
       floors: [2, 5], floor: 3.4, bay: 3, width: [6, 13], depth: [11, 15], ground: 4.2,
@@ -136,9 +137,11 @@ export const hongkong = {
     0xfff0d2: 4, 0xe9f4ff: 5, 0xffd9a0: 4, 0xd6fff0: 1, 0xffb877: 1, 0xffd0dc: 0.4,
   },
 
+  rims: [0xffb46a, 0xffd9a8, 0x7fc8ff, 0xff5a7a, 0x5affc8, 0xb48cff, 0xffb46a],
+
   // The air. `glow` is the light of the town on it, low down and overhead.
   sky: {
-    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031, street: 0.38, vivid: 0.55,
+    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031, street: 0.38, vivid: 0.55, aloft: 1.1,
     skyline: 0.16, hills: { height: 0.13, colour: 0x0a0e15, lights: 0.4 },
     ambient: { up: 0x2f3b57, down: 0x211d20 },
   },
