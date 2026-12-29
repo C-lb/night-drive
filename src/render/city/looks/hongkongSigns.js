@@ -54,11 +54,11 @@ export const HONG_KONG_SIGNS = {
 
   // On poles by the road
   streets: [
-    ['燈籠街', 'LANTERN STREET', 'Lantern Street'], ['雨巷', 'RAIN LANE', 'Rain Lane'], ['船塢里', 'SHIPYARD LANE', 'Shipyard Lane'], ['月台街', 'PLATFORM STREET', 'Platform Street'],
+    ['燈籠街', 'LANTERN STREET', 'Lantern Street'], ['雨巷', 'RAIN LANE', 'Rain Lane'], ['紙傘里', 'PAPER UMBRELLA LANE', 'Paper Umbrella Lane'], ['月台街', 'PLATFORM STREET', 'Platform Street'],
     ['風車道', 'WINDMILL ROAD', 'Windmill Road'], ['石榴徑', 'POMEGRANATE PATH', 'Pomegranate Path'], ['鐘聲道', 'BELL ROAD', 'Bell Road'], ['夜鷺街', 'HERON STREET', 'Night Heron Street'],
   ],
   directions: [
-    ['海旁', 'WATERFRONT', 'Waterfront'], ['舊碼頭', 'OLD PIER', 'Old Pier'], ['山頂花園', 'HILLTOP GARDEN', 'Hilltop Garden'], ['北隧道', 'NORTH TUNNEL', 'North Tunnel'],
+    ['海旁', 'WATERFRONT', 'Waterfront'], ['舊碼頭', 'OLD PIER', 'Old Pier'], ['螢火花園', 'FIREFLY GARDEN', 'Firefly Garden'], ['北隧道', 'NORTH TUNNEL', 'North Tunnel'],
   ],
   station: ['月台', 'PLATFORM', 'Platform'],
 };
