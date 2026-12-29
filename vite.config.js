@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { music } from './server/music.js';
 
 // This machine only: the page can control the music.
@@ -11,4 +11,6 @@ export default defineConfig({
   preview: listen,
   // three/webgpu alone is past the default warning size.
   build: { chunkSizeWarningLimit: 1500 },
+  // Other branches are checked out in here, with tests of their own.
+  test: { exclude: [...configDefaults.exclude, '.worktrees/**'] },
 });

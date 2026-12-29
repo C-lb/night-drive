@@ -6,12 +6,40 @@
   <title>Night Drive</title>
   <link rel="icon" href="data:,">
   <style>
-    html, body { margin: 0; height: 100%; background: #0c0f16; color: #e8ebf2; font-family: system-ui, sans-serif; }
-    #panel { height: 100%; display: grid; place-items: center; }
+    :root {
+      --canvas: #0c0f16; --surface: #1b1f29; --surface-hover: #252a36; --surface-press: #171b24;
+      --ink: #e8ebf2; --ink-dim: #a3aab9; --focus: #8fb4ff;
+      --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+      --size: 13px; --radius-small: 10px;
+    }
+    @media (max-width: 720px) { :root { --size: 17px; } }
+    html, body { margin: 0; height: 100%; overflow: clip; background: var(--canvas); color: var(--ink); font: var(--size)/1.55 var(--font-sans); }
+    #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #panel { position: fixed; inset: 0; display: grid; place-content: center; justify-items: start; gap: 12px; padding: 24px; box-sizing: border-box; background: var(--canvas); }
+    #panel[hidden] { display: none; }
+    #panel h1 { margin: 0; font-size: 20px; line-height: 1.25; letter-spacing: -0.012em; font-weight: 600; }
+    #panel p { margin: 0; max-width: 44ch; color: var(--ink-dim); }
+    #panel button { margin-top: 8px; min-height: 44px; padding: 10px 20px; border: 0; border-radius: var(--radius-small); background: var(--surface); color: var(--ink); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+    #panel button:hover { background: var(--surface-hover); }
+    #panel button:active { background: var(--surface-press); }
+    #panel button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   </style>
 </head>
 <body>
-  <div id="panel" role="status">Nothing to drive yet.</div>
+  <canvas id="view" aria-label="A car driving through a city at night"></canvas>
+  <div id="panel" role="status"><h1>Night Drive</h1><p>Starting</p></div>
+  <script>
+    // Here and not in the program, which may be the thing that doesn't arrive
+    setTimeout(() => {
+      const panel = document.querySelector('#panel');
+      if (panel.hidden || panel.querySelector('button')) return;
+      const note = document.createElement('p'), button = document.createElement('button');
+      note.textContent = 'This is taking longer than usual.';
+      Object.assign(button, { type: 'button', textContent: 'Reload', title: 'Load this page again' });
+      button.addEventListener('click', () => { button.disabled = true; button.textContent = 'Reloading'; location.reload(); });
+      panel.append(note, button);
+    }, 15000);
+  </script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
