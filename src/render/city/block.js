@@ -5,15 +5,17 @@
 // A generator, so that the work can be spread over many frames. It returns the content.
 
 import { buildBuildings, pavements } from './buildings.js';
-import { createContent } from './content.js';
+import { createContent, LEVEL } from './content.js';
 import { buildFurniture } from './furniture.js';
 import { buildOverhead } from './overhead.js';
 import { buildSigns } from './signs.js';
 import { blockBounds, buildStreets, streetsOf } from './streets.js';
 import { diceFor } from './dice.js';
 
-export function* buildPiece(plan, i, j, look) {
-  const content = createContent(), bounds = blockBounds(plan, i, j);
+//
+// heightAt(x, z) is the height of the ground in the world.
+export function* buildPiece(plan, i, j, look, heightAt = LEVEL) {
+  const here = plan.junction(i, j), content = createContent(heightAt === LEVEL ? LEVEL : (x, z) => heightAt(here.x + x, here.z + z)), bounds = blockBounds(plan, i, j);
   yield* buildStreets(plan, i, j, look, content);
   const sites = yield* buildBuildings(plan, i, j, look, content, bounds);
   const halfRoads = {
@@ -30,13 +32,13 @@ function steam(plan, i, j, look, content) {
   const { rng, chance } = diceFor(plan, `steam/${i}/${j}`);
   for (const road of streetsOf(plan, i, j)) if (chance(look.streets.steam)) {
     const side = rng() < 0.5 ? -1 : 1, [x, z] = road.place(road.from + rng() * (road.to - road.from), side * (road.street.halfWidth - 0.4));
-    content.steam.push({ x, z, seed: rng() });
+    content.on(x, z, () => content.steam.push({ x, z, seed: rng() }));
   }
 }
 
 // Runs a piece to its end at once, for tests.
-export function wholePiece(plan, i, j, look) {
-  const work = buildPiece(plan, i, j, look);
+export function wholePiece(plan, i, j, look, heightAt) {
+  const work = buildPiece(plan, i, j, look, heightAt);
   for (;;) {
     const { done, value } = work.next();
     if (done) return value;

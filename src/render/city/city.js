@@ -5,6 +5,7 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, Sphere, Vector3 } from 'three/webgpu';
 import { attribute } from 'three/tsl';
 import { buildPiece } from './block.js';
+import { LEVEL } from './content.js';
 import { createBoxMaterial } from './boxMaterial.js';
 import { paintFacades } from './facades.js';
 import { createGroundMaterial } from './groundMaterial.js';
@@ -52,7 +53,9 @@ const boxPlace = () => { const a = attribute('a', 'vec4'), b = attribute('b', 'v
 
 const wall = () => { const g = new PlaneGeometry(1, 1); g.translate(0, 0.5, 0); return g; };
 
-export function createCity({ renderer, plan, network, look, shading, light, pictures, mirror }) {
+// heightAt(x, z) is the height of the ground in the world: 0 everywhere in a flat city.
+// The mirror and the light on a hillside still take the ground to be flat.
+export function createCity({ renderer, plan, network, look, shading, light, pictures, mirror, heightAt = LEVEL }) {
   const materials = {
     ground: createGroundMaterial(shading, { mirror, words: pictures.words }),
     walls: createWallMaterial(shading, pictures.facades),
@@ -108,30 +111,32 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
   // ---- Building, showing and taking away ----
 
   function* build(i, j) {
-    const content = yield* buildPiece(plan, i, j, look);
+    const content = yield* buildPiece(plan, i, j, look, heightAt);
     yield;
     const slot = free[free.length - 1]; // only one piece is built at a time
     const count = yield* pack(content, slot.packed, pictures.boards.find);
     if (count.lost) console.warn(`Piece ${i}, ${j} has ${count.lost} things too many.`);
-    let high = 10;
+    const { corners } = content.ground;
+    let low = 0, high = 10;
+    for (let n = 1; n < corners.length; n += 3) { low = Math.min(low, corners[n]); high = Math.max(high, corners[n] + 10); }
     for (const w of content.walls) high = Math.max(high, w.y + w.h);
     yield;
     for (const [name, { geometry }] of Object.entries(slot.meshes)) for (const [key] of Object.entries(slot.packed[name])) send(geometry.getAttribute(key), count[name] * (name === 'ground' ? 3 : 4));
     yield;
     const { x, z } = plan.junction(i, j), { bounds, lights, posts, cars, trees: planted, steam: puffs, signals: lamps } = content;
     light.add(lights, x, z, 1);
-    return { slot, count, high, x, z, bounds, lights, cars, planted, puffs, lamps, posts, street: lights.filter(l => l.lamp) };
+    return { slot, count, low, high, x, z, bounds, lights, cars, planted, puffs, lamps, posts, street: lights.filter(l => l.lamp) };
   }
 
   function show({ made }) {
-    const { slot, count, high, bounds } = made;
+    const { slot, count, low, high, bounds } = made;
     free.splice(free.indexOf(slot), 1);
     Object.assign(slot, { count, made, appear: 0 });
     const { meshes, sphere, node } = slot, wide = Math.max(bounds.x1, bounds.z1) + 12;
     for (const name of ['walls', 'shops', 'boxes', 'signs']) meshes[name].geometry.instanceCount = count[name];
     meshes.ground.geometry.setDrawRange(0, count.ground);
-    sphere.center.set(bounds.x1 / 2, high / 2, bounds.z1 / 2);
-    sphere.radius = Math.hypot(wide / 2 + 14, wide / 2 + 14, high / 2);
+    sphere.center.set(bounds.x1 / 2, (low + high) / 2, bounds.z1 / 2);
+    sphere.radius = Math.hypot(wide / 2 + 14, wide / 2 + 14, (high - low) / 2);
     place(slot);
     node.visible = true;
     changed = true;
@@ -162,8 +167,8 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
     parked = from('cars');
     lamps = from('lamps');
     street = from('street', 60);
-    trees.set(from('planted').map(t => [[t.x, 0.15, t.z, t.yaw], [t.size, Math.abs(Math.sin(t.yaw * 57)), 0, t.share]]));
-    posts = from('posts', 70).map(({ x, z, yaw = 0, w, l = w, share }) => [[x, 0.17, z, yaw], [w, l, 0.6, share]]);
+    trees.set(from('planted').map(t => [[t.x, 0.15 + (t.y ?? 0), t.z, t.yaw], [t.size, Math.abs(Math.sin(t.yaw * 57)), 0, t.share]]));
+    posts = from('posts', 70).map(({ x, y = 0, z, yaw = 0, w, l = w, share }) => [[x, 0.17 + y, z, yaw], [w, l, 0.6, share]]);
     steam.set(from('puffs').slice(0, 60));
     changed = false;
     lastLights = -1;
@@ -203,10 +208,10 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
       showLights();
       const cars = [...parked, ...others.map(c => ({ ...c, x: c.x - origin.x, z: c.z - origin.z }))];
       vehicles.set(cars);
-      contacts.set([...posts, ...cars.map(({ x, y = 0, z, yaw, kind, share = 1 }) => [[x, y + 0.02, z, yaw], [CARS[kind].width - 0.16, CARS[kind].length - 0.2, 0.8, share]])]);
+      contacts.set([...posts, ...cars.map(({ x, y = 0, z, yaw, kind, share = 1, lean }) => [[x, y + 0.02, z, yaw], [CARS[kind].width - 0.16, CARS[kind].length - 0.2, 0.8, share], lean])]);
       return moved;
     },
-    // Cars that drive: [{x, y, z, yaw, kind, seed, lights}]
+    // Cars that drive: [{x, y, z, yaw, kind, seed, lights, lean}]
     setCars(cars) { others = cars; },
     // Leaves out the small boxes of pieces far from the eye, more of them in the reflection
     trim(camera, share) {

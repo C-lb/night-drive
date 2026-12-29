@@ -5,7 +5,7 @@ import { DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, Ins
 import { Fn, If, abs, attribute, cameraPosition, float, mix, normalize, positionWorld, reflect, saturate, select, smoothstep, step, varying, vec3 } from 'three/tsl';
 import { both, box, geometryOf, grid, plane, rectangle, sheet, slab, turned } from '../carShapes.js';
 import { CARS } from './furniture.js';
-import { flat, lin, toLinear, turn } from '../shading.js';
+import { flat, leaning, lin, toLinear, turn } from '../shading.js';
 
 export const PART = { paint: 0, glass: 1, dark: 2, front: 3, back: 4, tyre: 5, sign: 6, rim: 7, plate: 8, roof: 9 };
 // In metres. Heights: belt under the windows, bonnet at the nose, boot behind the cabin,
@@ -113,7 +113,7 @@ export function createVehicles(shading, livery, { room = 260 } = {}) {
     If(is(PART.sign), () => { colour.assign(vec3(1, 0.75, 0.4).mul(step(0.5, lights).mul(2.5)).add(vec3(0.5).mul(lit))); });
     return colour;
   });
-  const place = turn(local, a.w, float(0)).add(a.xyz), material = shading.material('vehicles', { position: place, shade, share: flat(lid.w) }), casting = shading.caster(place);
+  const place = turn(leaning(local, attribute('lean', 'vec2')), a.w, float(0)).add(a.xyz), material = shading.material('vehicles', { position: place, shade, share: flat(lid.w) }), casting = shading.caster(place);
   const kinds = Object.keys(CARS), pools = {}, meshes = [], casters = [];
   for (const kind of kinds) {
     const { position, normal, part: ids } = shapeOf(kind), geometry = new InstancedBufferGeometry();
@@ -125,6 +125,8 @@ export function createVehicles(shading, livery, { room = 260 } = {}) {
     pools[kind].lid = new InstancedBufferAttribute(new Uint8Array(room * 4), 4, true).setUsage(DynamicDrawUsage);
     geometry.setAttribute('dress', pools[kind].dress);
     geometry.setAttribute('lid', pools[kind].lid);
+    pools[kind].lean = new InstancedBufferAttribute(new Float32Array(room * 2), 2).setUsage(DynamicDrawUsage);
+    geometry.setAttribute('lean', pools[kind].lean);
     geometry.instanceCount = 0;
     const mesh = new Mesh(geometry, material);
     Object.assign(mesh, { name: `cars ${kind}`, frustumCulled: false });
@@ -134,20 +136,21 @@ export function createVehicles(shading, livery, { room = 260 } = {}) {
 
   return {
     meshes, casters,
-    // cars: [{x, y, z, yaw, kind, seed, share, lights: 0 off, 1 on, 2 braking}]. `share` is
+    // cars: [{x, y, z, yaw, kind, seed, share, lights: 0 off, 1 on, 2 braking, lean}]. `share` is
     // how far it has come out of the haze.
     set(cars) {
       for (const pool of Object.values(pools)) pool.count = 0;
-      for (const { x, y = 0, z, yaw, kind, seed, share = 1, lights = 0 } of cars) {
+      for (const { x, y = 0, z, yaw, kind, seed, share = 1, lights = 0, lean } of cars) {
         const pool = pools[kind], n = pool.count;
         if (n >= room) continue;
         pool.a.array.set([x, y, z, yaw], n * 4);
+        pool.lean.array.set(lean ?? [0, 0], n * 2);
         const own = livery[kind], paint = own?.paint ?? livery.paints[Math.floor(seed * livery.paints.length)], roof = own?.roof ? own.roof[Math.floor(seed * own.roof.length)] : paint;
         pool.dress.array.set([paint >> 16 & 255, paint >> 8 & 255, paint & 255, lights * 64 + 32], n * 4);
         pool.lid.array.set([roof >> 16 & 255, roof >> 8 & 255, roof & 255, Math.round(share * 255)], n * 4);
         pool.count++;
       }
-      for (const pool of Object.values(pools)) { pool.geometry.instanceCount = pool.count; pool.a.needsUpdate = pool.dress.needsUpdate = pool.lid.needsUpdate = true; }
+      for (const pool of Object.values(pools)) { pool.geometry.instanceCount = pool.count; pool.a.needsUpdate = pool.dress.needsUpdate = pool.lid.needsUpdate = pool.lean.needsUpdate = true; }
     },
     dispose() { for (const { geometry } of Object.values(pools)) geometry.dispose(); material.dispose(); casting.dispose(); },
   };

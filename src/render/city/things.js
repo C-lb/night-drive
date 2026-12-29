@@ -4,29 +4,30 @@
 import { DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry } from 'three/webgpu';
 import { Fn, abs, attribute, cameraPosition, float, fract, mix, normalize, positionWorld, select, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
 import { makeRng } from '../../drive/rng.js';
-import { falling, flat, lin, turn } from '../shading.js';
+import { falling, flat, leaning, lin, turn } from '../shading.js';
 
 const instanced = (room, size) => new InstancedBufferAttribute(new Float32Array(room * size), size).setUsage(DynamicDrawUsage);
 const local = attribute('position', 'vec3'), a = attribute('a', 'vec4'), b = attribute('b', 'vec4');
 
-function pool(name, base, material, room) {
-  const geometry = new InstancedBufferGeometry(), lists = { a: instanced(room, 4), b: instanced(room, 4) };
+const UPRIGHT = [0, 0];
+
+function pool(name, base, material, room, more = {}) {
+  const geometry = new InstancedBufferGeometry(), lists = { a: instanced(room, 4), b: instanced(room, 4), ...more };
   geometry.index = base.index;
   for (const [key, value] of Object.entries(base.attributes)) geometry.setAttribute(key, value);
-  geometry.setAttribute('a', lists.a);
-  geometry.setAttribute('b', lists.b);
+  for (const [key, list] of Object.entries(lists)) geometry.setAttribute(key, list);
   geometry.instanceCount = 0;
   const mesh = new Mesh(geometry, material);
   Object.assign(mesh, { name, frustumCulled: false });
   return {
     mesh, lists, room, geometry,
     dispose() { geometry.dispose(); material.dispose(); },
-    // items: [[a, b]], four numbers each
+    // items: [[a, b]], four numbers each, and `lean` if it has one
     set(items) {
       const count = Math.min(room, items.length);
-      for (let n = 0; n < count; n++) { lists.a.array.set(items[n][0], n * 4); lists.b.array.set(items[n][1], n * 4); }
+      for (let n = 0; n < count; n++) { lists.a.array.set(items[n][0], n * 4); lists.b.array.set(items[n][1], n * 4); lists.lean?.array.set(items[n][2] ?? UPRIGHT, n * 2); }
       geometry.instanceCount = count;
-      lists.a.needsUpdate = lists.b.needsUpdate = true;
+      for (const list of Object.values(lists)) list.needsUpdate = true;
     },
   };
 }
@@ -103,14 +104,15 @@ export function createSteam(shading, room = 60 * PUFFS) {
 }
 const fract01 = v => v - Math.floor(v);
 
-// The soft dark where cars and posts stand. a: middle and yaw. b: width, length, how dark, share
+// The soft dark where cars and posts stand. a: middle and yaw. b: width, length, how dark, share.
+// lean: how the ground rises to the left and ahead, metres a metre
 const SOFT = 0.34;
 export function createContacts(shading, room = 900) {
-  const size = varying(b.xy), at = varying(local.xz.mul(b.xy.add(SOFT * 2)));
+  const lean = attribute('lean', 'vec2'), size = varying(b.xy), at = varying(local.xz.mul(b.xy.add(SOFT * 2)));
   const alpha = () => { const out = abs(at).sub(size.mul(0.5)); return falling(-0.2, SOFT, out.max(0).length().add(out.x.max(out.y).min(0))).mul(varying(b.z.mul(b.w))); }; // from the distance to its edge
-  const material = shading.material('contacts', { position: turn(vec3(local.x.mul(b.x.add(SOFT * 2)), 0, local.z.mul(b.y.add(SOFT * 2))), a.w, float(0)).add(a.xyz), shade: Fn(() => vec3(0)), air: false, transparent: true, depthWrite: false, alpha });
+  const material = shading.material('contacts', { position: turn(leaning(vec3(local.x.mul(b.x.add(SOFT * 2)), 0, local.z.mul(b.y.add(SOFT * 2))), lean), a.w, float(0)).add(a.xyz), shade: Fn(() => vec3(0)), air: false, transparent: true, depthWrite: false, alpha });
   Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const p = pool('contacts', new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, room);
+  const p = pool('contacts', new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, room, { lean: instanced(room, 2) });
   p.mesh.renderOrder = 3;
   return p;
 }

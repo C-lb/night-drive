@@ -1,7 +1,7 @@
 // What crosses above the road: a railway or a road on legs along whole streets, and
 // footbridges over avenues.
 
-import { KIND } from './content.js';
+import { KIND, LEVEL } from './content.js';
 import { diceFor } from './dice.js';
 import { CROSSING, RAISED, streetsOf } from './streets.js';
 import { streetBoard } from './signs.js';
@@ -25,7 +25,7 @@ export function* buildOverhead(plan, i, j, look, content) {
   if (hasRailway(plan, i, j, look)) railway(plan, i, j, look, content, alongZ, d);
   yield;
   for (const { road, along } of footbridges(plan, i, j, look)) {
-    footbridge(content, road, along, look.overhead.footbridge, look, d);
+    content.lifted(bridgeAt(road, along, look, content.heightAt), () => footbridge(content, road, along, look.overhead.footbridge, look, d));
     yield;
   }
 }
@@ -44,33 +44,61 @@ function footbridges(plan, i, j, look) {
 // The room that all this takes up by a block's four sides, as boxes in the coordinates
 // of piece (i, j), so that signs can keep out of it. Two of the sides are on streets that
 // belong to the next pieces.
-export function takenOverhead(plan, i, j, look) {
+//
+// How high these stand on a slope is worked out from heightAt, as when they are built.
+export function takenOverhead(plan, i, j, look, heightAt = LEVEL) {
   const here = plan.junction(i, j);
   return [[i, j], [i + 1, j], [i, j + 1]].flatMap(([a, b]) => {
-    const { x, z } = plan.junction(a, b), dx = x - here.x, dz = z - here.z, boxes = [];
+    const { x, z } = plan.junction(a, b), dx = x - here.x, dz = z - here.z, boxes = [], h = heightAt === LEVEL ? LEVEL : (p, q) => heightAt(dx + p, dz + q);
     // Traffic lights hang over the road just past each stop line, and have to be seen.
     for (const road of streetsOf(plan, a, b)) for (const way of road.ways) {
       const middle = way.end + way.sign * (CROSSING.to - CROSSING.from + 0.9), out = road.street.halfWidth + 1;
       const [p, q] = road.place(middle - 2.5, 0), [r, s] = road.place(middle + 2.5, way.side * out);
-      boxes.push({ x0: dx + Math.min(p, r), x1: dx + Math.max(p, r), y0: 5, y1: 8, z0: dz + Math.min(q, s), z1: dz + Math.max(q, s) });
+      const lift = Math.max(h(p, q), h(r, s));
+      boxes.push({ x0: dx + Math.min(p, r), x1: dx + Math.max(p, r), y0: 5 + lift, y1: 8 + lift, z0: dz + Math.min(q, s), z1: dz + Math.max(q, s) });
     }
     if (hasRailway(plan, a, b, look)) {
-      const w = look.overhead.railway.width / 2 + 2.6;
-      boxes.push({ x0: dx - w, x1: dx + w, y0: 5, y1: 16, z0: dz - 30, z1: dz + 200 });
+      const w = look.overhead.railway.width / 2 + 2.6, [p, q] = deckEnds(plan, a, b, h);
+      boxes.push({ x0: dx - w, x1: dx + w, y0: 5 + Math.min(p, q), y1: 16 + Math.max(p, q), z0: dz - 30, z1: dz + 200 });
     }
     for (const { road, along } of footbridges(plan, a, b, look)) {
       const w = look.overhead.footbridge.width / 2 + 0.8, out = road.street.halfWidth + 3.4;
       const [p, q] = road.place(along - w, -out), [r, s] = road.place(along + w, out);
-      boxes.push({ x0: dx + Math.min(p, r), x1: dx + Math.max(p, r), y0: 5, y1: 11, z0: dz + Math.min(q, s), z1: dz + Math.max(q, s) });
+      boxes.push({ x0: dx + Math.min(p, r), x1: dx + Math.max(p, r), y0: 5 + bridgeAt(road, along, look, h), y1: 11 + bridgeAt(road, along, look, h), z0: dz + Math.min(q, s), z1: dz + Math.max(q, s) });
     }
     return boxes;
   });
 }
 
+// How far the railway is lifted at both ends of its piece. Each end clears the highest
+// ground of the pieces on both sides of it, so the straight line between clears it too,
+// and the next piece starts where this one ends.
+function deckEnds(plan, i, j, heightAt) {
+  if (heightAt === LEVEL) return [0, 0];
+  const z0 = plan.junction(i, j).z, half = plan.streetX(i).halfWidth;
+  const highest = k => {
+    let most = -Infinity;
+    for (let z = plan.junction(i, k - 1).z - z0, end = plan.junction(i, k + 1).z - z0; z <= end; z += 4) for (const x of [-half, 0, half]) most = Math.max(most, heightAt(x, z));
+    return most;
+  };
+  return [highest(j), highest(j + 1)];
+}
+// The same for a footbridge, which is level
+function bridgeAt({ place, street }, along, look, heightAt) {
+  if (heightAt === LEVEL) return 0;
+  const { width } = look.overhead.footbridge;
+  return Math.max(...[-0.5, 0, 0.5].flatMap(a => [-1, -0.5, 0, 0.5, 1].map(c => heightAt(...place(along + a * width, c * street.halfWidth)))));
+}
+
 function railway(plan, i, j, look, content, road, { rng }) {
   const { deck, width, every, washes } = look.overhead.railway, wash = washes[Math.floor(rng() * washes.length)], { street, length } = road;
   const start = !hasRailway(plan, i, j - 1, look), end = !hasRailway(plan, i, j + 1, look);
-  const box = (kind, colour, x, y, z, sx, sy, sz) => content.box(kind, colour, x, y, z, sx, sy, sz);
+  const ends = deckEnds(plan, i, j, content.heightAt), up = z => ends[0] + (ends[1] - ends[0]) * z / length, { heightAt } = content;
+  const box = (kind, colour, x, y, z, sx, sy, sz) => {
+    if (sz === length) content.bar(kind, colour, [x, y + ends[0], 0], [x, y + ends[1], length], sy, sx);
+    else content.box(kind, colour, x, y + up(z), z, sx, sy, sz);
+  };
+  const shine = light => { if (content.sloping) { light.ground = heightAt(light.x, light.z); light.y += up(light.z) - light.ground; } content.lights.push(light); };
   // The deck: a slab on two girders, with walls at its sides
   box(KIND.concrete, PALE, 0, deck + 0.95, length / 2, width, 0.4, length);
   for (const side of [-1, 1]) {
@@ -86,29 +114,32 @@ function railway(plan, i, j, look, content, road, { rng }) {
     const z = road.from + (road.to - road.from) * k / n;
     box(KIND.concrete, PALE, 0, deck - 0.45, z, foot * 2 + 1.2, 0.9, 1.3);
     for (const side of [-1, 1]) {
-      box(KIND.concrete, PALE, side * foot, RAISED + (deck - 0.9) / 2, z, 0.95, deck - 0.9, 1.15);
-      content.posts.push({ x: side * foot, z, w: 0.95, l: 1.15 });
-      box(KIND.plain, 0xc9a21c, side * foot, RAISED + 0.75, z, 0.97, 0.12, 1.17);
+      const x = side * foot, more = up(z) - heightAt(x, z), tall = deck - 0.9 + more; // from the ground up to the beam
+      content.on(x, z, () => {
+        content.box(KIND.concrete, PALE, x, RAISED + tall / 2, z, 0.95, tall, 1.15);
+        content.posts.push({ x, z, w: 0.95, l: 1.15 });
+        content.box(KIND.plain, 0xc9a21c, x, RAISED + 0.75, z, 0.97, 0.12, 1.17);
+      });
     }
     // A line of coloured light under each beam, and the same colour washing over the deck
     const colour = wash[k % wash.length];
     box(KIND.edge, colour, 0, deck - 0.93, z, foot * 2 - 1.4, 0.06, 0.09);
     // from all along the tube, so that both sides of the road get it
-    for (const side of [-1, 0, 1]) content.lights.push({ x: side * foot * 0.66, y: deck - 1.8, z, colour, power: 7, yaw: 0, wide: true });
+    for (const side of [-1, 0, 1]) shine({ x: side * foot * 0.66, y: deck - 1.8, z, colour, power: 7, yaw: 0, wide: true });
     if (k < n) {
       const m = z + (road.to - road.from) / n / 2;
       for (const side of [-1, 1]) {
         box(KIND.tube, 0xeaf6ff, side * width * 0.42, deck + 0.68, m, 0.14, 0.08, 2.4);
-        content.lights.push({ x: side * width * 0.4, y: deck - 0.6, z: m, colour: 0xe2f0ff, power: 5, yaw: 0, wide: true });
+        shine({ x: side * width * 0.4, y: deck - 0.6, z: m, colour: 0xe2f0ff, power: 5, yaw: 0, wide: true });
       }
     }
   }
   // Lamps under the deck where it crosses a junction
   for (const z of [0, road.from * 0.55, length - (length - road.to) * 0.55]) for (const side of [-1, 1]) {
     box(KIND.tube, 0xeaf6ff, side * width * 0.42, deck + 0.68, z, 0.14, 0.08, 2.4);
-    content.lights.push({ x: side * width * 0.4, y: deck - 0.6, z, colour: 0xe2f0ff, power: 8, yaw: 0, wide: true });
+    shine({ x: side * width * 0.4, y: deck - 0.6, z, colour: 0xe2f0ff, power: 8, yaw: 0, wide: true });
   }
-  for (const [is, z] of [[start, 0], [end, length]]) if (is) station(content, look, width, deck, z + (z ? -1 : 1) * 14, rng);
+  for (const [is, z] of [[start, 0], [end, length]]) if (is) { const at = z + (z ? -1 : 1) * 14; content.lifted(up(at), () => station(content, look, width, deck, at, rng)); }
 }
 
 function station(content, look, width, deck, z, rng) {
@@ -144,10 +175,11 @@ function footbridge(content, road, along, { deck, width }, look, { rng, pick }) 
     { const [x, z] = place(along, side * (out - 1.2)); content.posts.push({ x, z, yaw: turn, w: 0.8, l: 0.7 }); }
     const run = 7.5;
     const [x0, z0] = place(along + side * (width / 2 + run), side * (out - 0.5)), [x1, z1] = place(along + side * width / 2, side * (out - 0.5));
-    content.bar(KIND.concrete, tint, [x0, RAISED + 0.1, z0], [x1, deck + 0.3, z1], 0.35, 1.5);
+    const step = content.sloping ? content.heightAt(x0, z0) - content.lift : 0; // where the stairs start
+    content.bar(KIND.concrete, tint, [x0, RAISED + 0.1 + step, z0], [x1, deck + 0.3, z1], 0.35, 1.5);
     for (const edge of [-0.75, 0.75]) {
       const [a, b] = place(along + side * (width / 2 + run), side * (out - 0.5 + edge)), [c, e] = place(along + side * width / 2, side * (out - 0.5 + edge));
-      content.bar(KIND.metal, 0x8b9190, [a, RAISED + 1.1, b], [c, deck + 1.4, e], 0.06);
+      content.bar(KIND.metal, 0x8b9190, [a, RAISED + 1.1 + step, b], [c, deck + 1.4, e], 0.06);
     }
   }
   for (let c = -out + 1; c < out; c += 3) {

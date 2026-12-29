@@ -60,7 +60,29 @@ export function* buildBuildings(plan, i, j, look, content, bounds) {
   return sites;
 }
 
+// A building is level. It stands on the highest ground along its front, on a base that
+// goes down to the lowest.
 function raise(plan, look, content, plot, name, district) {
+  if (!content.sloping) return build(plan, look, content, plot, name, district);
+  const { frame, s0, s1, depth, corner, turn } = plot, { heightAt } = content, heights = [], front = [];
+  const probe = (list, f, s, out) => { const [x, , z] = f.at(s, out); list.push(heightAt(x, z)); };
+  for (let k = 0; k <= 6; k++) {
+    for (const out of [0, 1.5]) { probe(front, frame, s0 + (s1 - s0) * k / 6, out); if (corner) probe(front, turn, depth * k / 6, out); }
+    for (const back of [0, 0.5, 1]) probe(heights, frame, s0 + (s1 - s0) * k / 6, -depth * back);
+  }
+  const lift = Math.max(...front), low = Math.min(...heights, ...front), cut = corner ? corner.cut : 0;
+  return content.lifted(lift, () => {
+    const sites = build(plan, look, content, plot, name, district), high = lift - low + 0.3;
+    if (lift - low < 0.01) return sites;
+    const slab = (a, b, out0, out1) => { const [x, , z] = frame.at((a + b) / 2, (out0 + out1) / 2); content.boxes.push({ kind: KIND.concrete, colour: 0x7f7b72, x, y: RAISED - 0.01 - high / 2, z, sx: b - a, sy: high, sz: out0 - out1, yaw: frame.yaw, pitch: 0, base: true }); };
+    slab(s0, s1 - cut, -0.02, -depth);
+    if (cut) slab(s1 - cut, s1, -cut, -depth);
+    if (cut) { const [ax, , az] = frame.at(s1 - cut, 0), [bx, , bz] = turn.at(cut, 0), back = cut * Math.SQRT1_2 / 2 + 0.02, yaw = frame.yaw + Math.PI / 4; content.boxes.push({ kind: KIND.concrete, colour: 0x7f7b72, x: (ax + bx) / 2 - Math.sin(yaw) * back, y: RAISED - 0.01 - high / 2, z: (az + bz) / 2 - Math.cos(yaw) * back, sx: Math.hypot(bx - ax, bz - az), sy: high, sz: cut * Math.SQRT1_2, yaw, pitch: 0, base: true }); }
+    return sites.map(site => ({ ...site, lift }));
+  });
+}
+
+function build(plan, look, content, plot, name, district) {
   const { frame, s0, s1, depth, type, corner, turn } = plot, kind = look.kinds[type], d = diceFor(plan, `building/${name}`);
   const { rng, between, whole, pick, chance } = d;
   const width = s1 - s0, floors = whole(kind.floors), ground = kind.ground + rng() * 0.5, podium = kind.podium ? whole(kind.podium) : 0;
@@ -275,10 +297,13 @@ function* towersBehind(plan, i, j, look, content, line, mood) {
     placed.push({ x, z, w, d });
     const height = whole(kind.floors) * kind.floor + 8, face = pick(kind.faces), seed = rng(), tint = pick(kind.tints);
     const shape = { ...kind, face, seed, tint, lit: between(kind.lit), grime: between(kind.grime) };
-    for (const frame of Object.values(sidesOf({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 }))) putWall(content, frame, 0, frame.length, 0, 0, height, shape);
-    content.box(KIND.roof, 0x6b6862, x, height, z, w, 0.3, d);
-    content.box(KIND.concrete, tint, x, height + 2, z, w * 0.5, 4, d * 0.4);
-    if (rng() < 0.5) content.box(KIND.lamp, 0xff2a1a, x, height + 4.4, z, 0.45, 0.45, 0.45);
+    const lowest = Math.min(...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => content.heightAt(x + a * w / 2, z + b * d / 2))));
+    content.lifted(lowest, () => {
+      for (const frame of Object.values(sidesOf({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 }))) putWall(content, frame, 0, frame.length, 0, 0, height, shape);
+      content.box(KIND.roof, 0x6b6862, x, height, z, w, 0.3, d);
+      content.box(KIND.concrete, tint, x, height + 2, z, w * 0.5, 4, d * 0.4);
+      if (rng() < 0.5) content.box(KIND.lamp, 0xff2a1a, x, height + 4.4, z, 0.45, 0.45, 0.45);
+    });
     yield;
   }
 }

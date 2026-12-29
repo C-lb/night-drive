@@ -18,7 +18,7 @@ export const FASCIA = { low: 3.05, height: 0.95 };
 // `halfRoads` is half the width of the street on each side of the block.
 export function* buildSigns(plan, i, j, look, content, sites, halfRoads, insets) {
   const mood = look.districts[plan.block(i, j).district], taken = { '+z': [], '-z': [], '+x': [], '-x': [] };
-  const blocked = takenOverhead(plan, i, j, look);
+  const blocked = takenOverhead(plan, i, j, look, content.heightAt);
   const { boards, shops, drawings } = look.signs, numbered = shape => boards.flatMap((b, n) => (b.shape === shape ? [n] : []));
   const words = createWordings(plan, i, j, { up: numbered('up'), across: numbered('across'), shop: shops.map((_, n) => n) });
   // A board for a place: {board, aspect}, with a drawing on it if all the words are taken
@@ -31,10 +31,12 @@ export function* buildSigns(plan, i, j, look, content, sites, halfRoads, insets)
     const d = diceFor(plan, `signs/${i}/${j}/${n}`);
     // A cut corner takes its words from the street its first side is on.
     site.street = site.side ?? sites[n - 1].side;
-    if (site.lobby) lobby(content, d, site);
-    else shopFronts(content, d, site, look, mood, words);
-    if (site.side) blades(content, d, site, look, mood, taken[site.side], insets[site.side], halfRoads[site.side], blocked, boardFor);
-    wallSigns(content, d, site, look, mood, boardFor);
+    content.lifted(site.lift ?? 0, () => {
+      if (site.lobby) lobby(content, d, site);
+      else shopFronts(content, d, site, look, mood, words);
+      if (site.side) blades(content, d, site, look, mood, taken[site.side], insets[site.side], halfRoads[site.side], blocked, boardFor);
+      wallSigns(content, d, site, look, mood, boardFor);
+    });
     yield;
   }
 }
@@ -144,9 +146,11 @@ function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked, b
     for (let attempt = 0; attempt < 4; attempt++) {
       const s = Math.min(to - 0.6, Math.max(from + 0.6, about + (attempt ? (rng() - 0.5) * 8 : 0))), gap = site.over + 0.35 + rng() * 0.5;
       const near = gap, far = near + w, overRoad = far > inset;
-      const low = (overRoad ? signs.clearance : signs.overPavement + RAISED + (tall ? 0.9 : 1.6)), y = low + h / 2 + rng() * rng() * Math.max(0, top - low - h);
+      // Where the road is higher than the shop, the sign hangs higher too.
+      const uphill = content.sloping && overRoad ? Math.max(0, ...[near, (near + far) / 2, far].map(o => { const [a, , b] = frame.at(s, o); return content.heightAt(a, b) - content.lift; })) * 1.1 : 0;
+      const low = uphill + (overRoad ? signs.clearance : signs.overPavement + RAISED + (tall ? 0.9 : 1.6)), y = low + h / 2 + rng() * rng() * Math.max(0, top - low - h);
       if (far > farthest || y + h / 2 > top + 1) { w = Math.max(0.8, Math.min(w * 0.8, farthest - near - 0.05)); h = w / aspect; continue; }
-      const here = { s, near, far, low: y - h / 2, high: y + h / 2 };
+      const here = { s, near, far, low: content.lift + y - h / 2, high: content.lift + y + h / 2 };
       // Seen from down the street, signs may overlap; they only must not touch.
       if (taken.some(o => Math.abs(o.s - s) < APART && o.near < far + 0.3 && near < o.far + 0.3 && o.low < here.high + 0.4 && here.low < o.high + 0.4)) continue;
       const [x, , z] = frame.at(s, (near + far) / 2), long = Math.abs(Math.sin(frame.yaw)) > 0.5; // reaching out along X

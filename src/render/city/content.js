@@ -9,9 +9,10 @@
 //   walls   {x, y, z, w, h, yaw, bays, floors, face, seed, lit, tint, grime}  bottom centre
 //   shops   {x, y, z, w, h, yaw, kind, state, seed, tint}  bottom centre
 //   signs   {x, y, z, w, h, d, yaw, board, tubes, colours: [a, b, panel], power, flicker, frame, wear, over}  centre
-//   lights  {x, y, z, colour, power, yaw, wide}  what falls on whatever is near; wide: all round
+//   lights  {x, y, z, colour, power, yaw, wide}  what falls on whatever is near; wide: all round;
+//           y is above the ground there, and `ground` is how high that is
 //   ground  triangles: corners [x, y, z] and marks [kind, u, v]
-//   cars, trees, steam   {x, z, yaw, …}
+//   cars, trees, steam   {x, z, yaw, …}; cars also `lean`, [to their left, ahead], metres a metre
 //   posts   {x, z, yaw, w, l}  what stands on the pavement, for the dark round its foot
 //   signals {x, y, z, yaw, light, arrow}  the lamps of a traffic light, for signals.js
 
@@ -23,12 +24,70 @@ export const KIND = {
 
 export const MARK = { asphalt: 0, white: 1, yellow: 2, pavement: 3, kerb: 4, hatch: 5, word: 6, grate: 7, tactile: 8 };
 
-export function createContent() {
+// The ground of a flat city
+export const LEVEL = () => 0;
+const LONGEST = 5;    // metres a triangle of sloping ground may be, so that it follows the hill
+const TOUCHING = 0.3; // metres above the road, under which a thing stands on the ground
+const LISTS = ['boxes', 'walls', 'shops', 'signs', 'lights', 'signals', 'cars', 'trees', 'steam', 'posts'];
+
+// heightAt(x, z) is how high the ground is, with x and z from the piece's junction.
+//
+// Everything is placed as if the ground were flat, in groups that stand on one spot:
+// on(x, z, build) lifts all that `build` adds by the height there.
+export function createContent(heightAt = LEVEL) {
   const content = {
     boxes: [], walls: [], shops: [], signs: [], lights: [], cars: [], trees: [], steam: [], signals: [], posts: [],
     ground: { corners: [], marks: [] },
   };
+  const sloping = heightAt !== LEVEL;
+
+  // What stands on the ground reaches down to it, or up from it, wherever that is.
+  function settle(box) {
+    const low = box.y - box.sy / 2 - content.lift, ground = heightAt(box.x, box.z);
+    if (box.base) { delete box.base; return; } // knows its own depth
+    if (low > TOUCHING || Math.abs(box.pitch) > 0.05) return;
+    const bottom = ground + low, top = box.y + box.sy / 2;
+    if (top - bottom < box.sy * 0.5 || Math.abs(ground - content.lift) < 0.01) return;
+    box.y = (top + bottom) / 2;
+    box.sy = top - bottom;
+  }
+  function corner(kind, [x, y, z], uv) {
+    content.ground.corners.push(x, sloping ? y + heightAt(x, z) : y, z);
+    content.ground.marks.push(kind, ...uv);
+  }
+  function lay(kind, points, uvs) {
+    if (sloping) {
+      const far = (a, b) => Math.hypot(points[a][0] - points[b][0], points[a][2] - points[b][2]);
+      const n = [0, 1, 2].reduce((best, k) => (far(k, (k + 1) % 3) > far(best, (best + 1) % 3) ? k : best), 0), m = (n + 1) % 3, o = (n + 2) % 3;
+      if (far(n, m) > LONGEST) {
+        const half = (p, q) => p.map((v, k) => (v + q[k]) / 2), at = half(points[n], points[m]), uv = half(uvs[n], uvs[m]);
+        lay(kind, [points[n], at, points[o]], [uvs[n], uv, uvs[o]]);
+        lay(kind, [at, points[m], points[o]], [uv, uvs[m], uvs[o]]);
+        return;
+      }
+    }
+    points.forEach((p, n) => corner(kind, p, uvs[n]));
+  }
+
   return Object.assign(content, {
+    heightAt, sloping, lift: 0,
+    lifted(lift, build) {
+      if (!sloping) return build();
+      const from = LISTS.map(name => content[name].length), before = content.lift;
+      content.lift = lift;
+      const result = build();
+      LISTS.forEach((name, k) => {
+        for (const thing of content[name].slice(from[k])) {
+          if (name === 'lights') { thing.ground = heightAt(thing.x, thing.z); thing.y = Math.max(0.3, thing.y + lift - thing.ground); continue; }
+          if (name === 'cars' || name === 'trees' || name === 'steam' || name === 'posts') { thing.y = heightAt(thing.x, thing.z); continue; }
+          thing.y += lift;
+          if (name === 'boxes') settle(thing);
+        }
+      });
+      content.lift = before;
+      return result;
+    },
+    on(x, z, build) { return content.lifted(heightAt(x, z), build); },
     box(kind, colour, x, y, z, sx, sy, sz, yaw = 0, pitch = 0) {
       content.boxes.push({ kind, colour, x, y, z, sx, sy, sz, yaw, pitch });
     },
@@ -42,17 +101,10 @@ export function createContent() {
     },
     // Four corners [x, z] going round, with [u, v] for each.
     flat(kind, y, corners, uvs) {
-      const { ground } = content;
-      for (const n of [0, 1, 2, 0, 2, 3]) {
-        ground.corners.push(corners[n][0], y, corners[n][1]);
-        ground.marks.push(kind, ...(uvs ? uvs[n] : [0, 0]));
-      }
+      for (const three of [[0, 1, 2], [0, 2, 3]]) lay(kind, three.map(n => [corners[n][0], y, corners[n][1]]), three.map(n => (uvs ? uvs[n] : [0, 0])));
     },
     triangle(kind, a, b, c, uvs = [[0, 0], [0, 0], [0, 0]]) {
-      [a, b, c].forEach((p, n) => {
-        content.ground.corners.push(...p);
-        content.ground.marks.push(kind, ...uvs[n]);
-      });
+      lay(kind, [a, b, c], uvs);
     },
   });
 }

@@ -110,6 +110,9 @@ export function createShading({ look, light, noise, around, lamp }) {
 }
 
 // Turns [x, y, z] about X by pitch and then about Y by yaw, as in city/content.js
+// Stands a thing on sloping ground. lean: metres up for each metre to its left, and ahead
+export const leaning = (p, lean) => vec3(p.x, p.y.add(p.x.mul(lean.x)).add(p.z.mul(lean.y)), p.z);
+
 export const turn = Fn(([p, yaw, pitch]) => {
   const c = pitch.cos(), s = pitch.sin(), y = p.y.mul(c).sub(p.z.mul(s)), z = p.y.mul(s).add(p.z.mul(c)), cy = yaw.cos(), sy = yaw.sin();
   return vec3(p.x.mul(cy).add(z.mul(sy)), y, z.mul(cy).sub(p.x.mul(sy)));

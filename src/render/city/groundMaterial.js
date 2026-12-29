@@ -3,11 +3,16 @@
 // eye as it does on a wet street, and more where the surface is rough.
 
 import { DoubleSide } from 'three/webgpu';
-import { Fn, If, Loop, abs, attribute, cameraPosition, clamp, dot, float, floor, fract, max, min, mix, positionWorld, pow, saturate, screenUV, select, smoothstep, step, texture, varying, vec2, vec3 } from 'three/tsl';
+import { Fn, If, Loop, abs, attribute, cameraPosition, clamp, dot, float, floor, fract, max, min, mix, mod, positionWorld, pow, saturate, screenUV, select, smoothstep, step, texture, varying, vec2, vec3 } from 'three/tsl';
 import { MARK } from './content.js';
+import { PERIOD } from './lightGrid.js';
 import { falling, flat, hash2, lin } from '../shading.js';
 
 const { asphalt, white, yellow, pavement, kerb, hatch, word, grate, tactile } = MARK;
+
+// Patterns are laid from where the origin is, which jumps by PERIOD metres now and then, so
+// each must fit into PERIOD a whole number of times.
+export const SLAB = 0.4, SLABS = Math.round(PERIOD / SLAB), HATCH = 2.56, PATCH = 6;
 
 export function createGroundMaterial(shading, { mirror, words }) {
   const { u, look, noiseAt, lightOn, grain } = shading, style = look.streets;
@@ -32,15 +37,15 @@ export function createGroundMaterial(shading, { mirror, words }) {
 
     const paved = is(pavement).or(is(kerb)), painted = is(white).or(is(yellow)).or(is(hatch)).or(is(word));
     // Road: patches from digging, tyre-worn lanes, grit
-    const patch = smoothstep(0.62, 0.66, noiseAt(floor(p.xz.div(6)).mul(6), 384).level(0).g).toVar(), worn = mid.g.mul(0.5).add(big.r.mul(0.5));
+    const patch = smoothstep(0.62, 0.66, noiseAt(floor(p.xz.div(PATCH)).mul(PATCH), 384).level(0).g).toVar(), worn = mid.g.mul(0.5).add(big.r.mul(0.5));
     const road = mix(lin(0x3a3b3e), lin(0x545457), worn).mul(grit.b.mul(0.7).add(0.62)).mul(patch.mul(0.35).oneMinus());
     const albedo = road.toVar(), ink = float(0).toVar();
 
     // Paving slabs, 0.4 by 0.4 m
-    const slab = p.xz.div(0.4), edge = min(fract(slab).x.min(fract(slab).x.oneMinus()), fract(slab).y.min(fract(slab).y.oneMinus()));
+    const slab = p.xz.div(SLAB), edge = min(fract(slab).x.min(fract(slab).x.oneMinus()), fract(slab).y.min(fract(slab).y.oneMinus()));
     const soften = p.sub(cameraPosition).length().mul(0.0035).add(0.02);
     const joint = mix(float(0.55), float(1), smoothstep(0, soften, edge).max(saturate(soften.mul(4).sub(0.4))));
-    const stone = mix(lin(0x67625b), lin(0x8a847b), hash2(floor(slab))).mul(joint).mul(fine.g.mul(0.5).add(0.6));
+    const stone = mix(lin(0x67625b), lin(0x8a847b), hash2(mod(floor(slab), SLABS))).mul(joint).mul(fine.g.mul(0.5).add(0.6));
 
     If(is(pavement), () => { albedo.assign(stone); });
     If(is(kerb), () => { albedo.assign(lin(0x8d8a83).mul(fine.g.mul(0.5).add(0.6))); });
@@ -49,7 +54,7 @@ export function createGroundMaterial(shading, { mirror, words }) {
     If(is(white), () => { ink.assign(wear); albedo.assign(mix(road, lin(style.lineColour), wear.mul(0.88))); });
     If(is(yellow), () => { ink.assign(wear); albedo.assign(mix(road, lin(style.edgeColour), wear.mul(0.88))); });
     If(is(hatch), () => {
-      const line = d => falling(0.055, 0.075, abs(fract(d.div(2.6)).sub(0.5)).mul(2.6).div(1.414));
+      const line = d => falling(0.055, 0.075, abs(fract(d.div(HATCH)).sub(0.5)).mul(HATCH).div(1.414));
       ink.assign(line(p.x.add(p.z)).max(line(p.x.sub(p.z))).mul(wear));
       albedo.assign(mix(road, lin(style.edgeColour), ink.mul(0.85)));
     });
