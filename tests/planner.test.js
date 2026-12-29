@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { createCar } from '../src/drive/car.js';
+import { LENGTH, createCar } from '../src/drive/car.js';
 import { createCityNetwork } from '../src/drive/cityNetwork.js';
 import { createCityPlan } from '../src/drive/cityPlan.js';
+import { createJunctionWatch } from '../src/drive/lookout.js';
 import { createPlanner } from '../src/drive/planner.js';
 import { makeRng } from '../src/drive/rng.js';
 import { drive, touching, wrap } from './driving.js';
@@ -214,6 +215,171 @@ describe('planner', () => {
     for (let n = 0; n < 60 * 60 && since === null; n++) { planner.update(DT, n * DT, held, []); if (planner.stuck) since = n * DT; }
     expect(since).toBeGreaterThan(9.5);
     expect(since).toBeLessThan(45); // a red light first, at worst
+  });
+
+  // Lets it drive from a pose, and says how hard it braked, whether it backed up,
+  // whether its nose crossed the line it started before on red, and how it stands.
+  const switchOn = (network, id, toLine, { speed = 0, time = 0, seconds = 12, left = 0, off = 0 } = {}) => {
+    const lane = network.segment(id), s = lane.length - LENGTH / 2 - toLine, p = lane.points[0];
+    const sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+    const { car, planner } = begin(network, { x: p.x + sin * s + cos * left, z: p.z + cos * s - sin * left, heading: p.heading + off, speed });
+    let brake = 0, back = 0, red = false, last = speed, nose = -toLine;
+    for (let n = 0; n < seconds * 60; n++) {
+      car.step(planner.update(DT, time + n * DT, car.state, []), DT);
+      const { x, z, speed: v } = car.state, now = (x - p.x) * sin + (z - p.z) * cos + LENGTH / 2 - lane.length;
+      if (n > 0) brake = Math.max(brake, (last - v) / DT);
+      back = Math.min(back, v);
+      if (nose <= 0 && now > 0 && network.lightState(lane.light, time + n * DT) === 'red') red = true;
+      last = v; nose = now;
+    }
+    return { brake, back, red, nose, planner, car };
+  };
+  const redFor = (network, light, seconds, from = 0) => {
+    for (let t = from; ; t += 0.5) if ([...Array(seconds * 2 + 1).keys()].every(n => network.lightState(light, t + n / 2) === 'red')) return t;
+  };
+
+  test.each(['hongkong', 'newyork'])('switched on at a red light in %s, from 1 to 40m away, it waits there', style => {
+    const wrong = [];
+    for (const id of ['lane/0/1/+z/0', 'lane/1/1/+x/0']) {
+      for (let d = 1; d <= 40; d++) for (const share of [0, 0.5, 1]) for (const [left, off] of [[0, 0], [0.5, 0.03], [-0.5, -0.03]]) {
+        const network = city('red', style).network, { light } = network.segment(id);
+        const speed = share * Math.sqrt(2 * 1.8 * Math.max(0, d - 1)); // braking for the light already, or slower
+        const seen = switchOn(network, id, d, { speed, left, off, time: redFor(network, light, 12) });
+        // It may already have been stopping harder than it would itself; no more than a little on top.
+        if (seen.back < -0.02 || seen.brake > 2.5 || seen.red || seen.nose > 0) wrong.push([id, d, +speed.toFixed(1), left, 'brake', +seen.brake.toFixed(2), 'back', +seen.back.toFixed(2), 'red', seen.red, 'nose', +seen.nose.toFixed(2)].join(' '));
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test('switched on standing just over the line at a red light, it waits there too', () => {
+    const { network } = city('red', 'hongkong'), id = 'lane/0/1/+z/0', time = redFor(network, network.segment(id).light, 12);
+    for (const over of [0.3, 1, 1.8]) {
+      const { nose, back } = switchOn(network, id, -over, { time, seconds: 10 });
+      expect(back).toBeGreaterThan(-0.02);
+      expect(nose).toBeLessThan(over + 0.1);
+    }
+  });
+
+  test('switched on far over the limit it still stops for a red light, if there is room', () => {
+    const wrong = [];
+    for (const [style, speed] of [['hongkong', 27.8], ['newyork', 27.8], ['newyork', 20]]) {
+      for (const id of ['lane/0/1/+z/0', 'lane/1/1/+x/0']) {
+        const { network } = city('fast', style), { length } = network.segment(id);
+        for (let time = 5000; time < 5048; time += 3) for (let d = 30; d < length - 4; d += 10) {
+          const seen = switchOn(network, id, d, { speed, time, seconds: 8 });
+          if (seen.red && d > speed * speed / 12 + speed * 0.4 + 3) wrong.push([style, speed, id, time, d, 'brake', +seen.brake.toFixed(2)].join(' '));
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test.each(['hongkong', 'newyork', 'tokyo', 'chongqing', 'sanfrancisco'])('does not wander in circles in %s: hardly a stretch twice within 10 minutes', style => {
+    let stretches = 0, repeats = 0;
+    for (const seed of [11, 12]) {
+      const seen = drive({ style, seed, minutes: 30 });
+      stretches += seen.stretches; repeats += seen.repeats;
+      expect(seen.sameWay, `${seed}`).toBeLessThanOrEqual(5);
+    }
+    expect(stretches).toBeGreaterThan(130);
+    expect(repeats / stretches).toBeLessThan(0.02);
+  });
+
+  test('a car finishing the same turn is ahead, not across; one really crossing is', () => {
+    for (const style of ['hongkong', 'newyork', 'tokyo']) {
+      const { network } = city('watch', style), busyFor = createJunctionWatch(network);
+      const ways = [];
+      for (const i of [0, 1, 2, 3]) for (const j of [0, 1, 2]) for (const id of network.segment(`lane/${i}/${j}/+z/0`).next) ways.push(network.segment(id));
+      const turns = ways.filter(way => way.turn !== 'straight'), over = ways.find(way => way.turn === 'straight');
+      expect(turns.length).toBeGreaterThan(3);
+      for (const way of turns) {
+        for (const p of way.points) expect(busyFor(way, {}, [{ ...p, speed: 5 }]), `${way.id} ${p.s}`).toBe(0);
+      }
+      const across = network.segment(over.id.replace('+z', '+x')), p = across.points[Math.floor(across.points.length / 3)];
+      const slow = busyFor(over, {}, [{ ...p, speed: 5 }]), fast = busyFor(over, {}, [{ ...p, speed: 10 }]);
+      expect(fast).toBeGreaterThan(0);
+      expect(slow).toBeCloseTo(fast * 2, 5);
+    }
+  });
+
+  test('brakes hard only for an emergency, and names it', () => {
+    const base = createCityNetwork(createCityPlan('gap', 'hongkong')), network = { ...base, requestGreen() {}, lightState: () => 'green' };
+    const lane = base.segment('lane/0/0/+z/0');
+    for (const [ahead, sudden] of [[60, false], [20, true]]) {
+      const { car, planner } = begin(network, { ...lane.points[2], speed: 12 });
+      const other = { ...car.state, z: car.state.z + ahead, speed: 0 };
+      let hardest = 0, last = car.state.speed;
+      const said = new Set();
+      for (let n = 0; n < 60 * 10; n++) {
+        car.step(planner.update(DT, n * DT, car.state, [other]), DT);
+        hardest = Math.max(hardest, (last - car.state.speed) / DT);
+        last = car.state.speed;
+        if (planner.emergency) said.add(planner.emergency);
+      }
+      expect(car.state.speed).toBeLessThan(0.05);
+      expect(other.z - car.state.z).toBeGreaterThan(LENGTH + 0.5);
+      expect([...said]).toEqual(sudden ? ['a car in front'] : []);
+      if (sudden) expect(hardest).toBeGreaterThan(4); else expect(hardest).toBeLessThan(2.5);
+    }
+  });
+
+  test('switched off and on while it drives, turns or changes lanes, nothing is felt and the way is kept', () => {
+    for (const style of ['hongkong', 'newyork']) {
+      const { network } = city(3, style), start = network.start(), at = network.segment(start.id).points[3];
+      const { car, planner } = begin(network, at, 3);
+      let last = 0, brake = 0, turns = 0, turning = false;
+      for (let n = 0; n < 60 * 600; n++) {
+        if (n % (60 * 21) === 0 || (n % 47 === 0 && (/^(Turning (left|right)|Changing lanes)$/.test(planner.reason)))) planner.engage(car.state);
+        car.step(planner.update(DT, n * DT, car.state, []), DT);
+        brake = Math.max(brake, (last - car.state.speed) / DT);
+        last = car.state.speed;
+        const now = /^Turning (left|right)$/.test(planner.reason);
+        if (now && !turning) turns++;
+        turning = now;
+      }
+      expect(brake, style).toBeLessThan(2.5);
+      expect(turns, style).toBeGreaterThan(6);
+    }
+  });
+
+  test('a new driver takes over in the middle of a turn without a jolt', () => {
+    for (const style of ['hongkong', 'newyork']) {
+      const { network } = city(4, style), { car, planner } = begin(network, network.segment(network.start().id).points[3], 4);
+      let driver = planner, last = 0, brake = 0, taken = 0, since = 0, turning = false;
+      for (let n = 0; n < 60 * 600; n++) {
+        const now = /^Turning (left|right)$/.test(driver.reason);
+        since = now && turning ? since + 1 : 0;
+        turning = now;
+        if (since === 60 + taken * 25 % 150) { driver = createPlanner(network, { seed: n }); driver.engage(car.state); taken++; }
+        car.step(driver.update(DT, n * DT, car.state, []), DT);
+        brake = Math.max(brake, (last - car.state.speed) / DT);
+        last = car.state.speed;
+      }
+      expect(taken, style).toBeGreaterThan(5);
+      expect(brake, style).toBeLessThan(2.6);
+    }
+  });
+
+  test.each([1, 0])('held in place while getting back in lane, it says so within 10s (switched on again every second: %s)', again => {
+    const plan = createCityPlan('held', 'hongkong'), network = createCityNetwork(plan), street = plan.streetX(0);
+    const late = [];
+    for (let k = 0; k < 24; k++) {
+      const heading = k * Math.PI / 12 + 0.1, held = { ...createCar().state, x: street.centre + street.halfWidth + 2, z: plan.junction(0, 0).z + 40, heading };
+      const planner = createPlanner(network, { seed: k });
+      planner.engage(held);
+      let at = null;
+      for (let n = 0; n < 60 * 12 && at === null; n++) {
+        if (again && n % 60 === 59) planner.engage(held);
+        planner.update(DT, n * DT, held, []);
+        if (planner.stuck) at = n * DT;
+      }
+      if (at === null || at > 10) late.push({ k, at });
+      planner.engage({ ...held, x: street.centre }); // moved: a fresh start
+      planner.update(DT, 20, { ...held, x: street.centre }, []);
+      expect(planner.stuck).toBe(false);
+    }
+    expect(late).toEqual([]);
   });
 
   test('slows for bends in a road without junctions or lights, and keeps to its lane', () => {

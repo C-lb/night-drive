@@ -18,39 +18,47 @@ export const FEEL = {
   follow: 1.2,      // m/s², the braking it plans for behind a slower car
 };
 const HARDEST = 7.5; // m/s², for emergencies
+export const FIRM = 2.4; // m/s²: the most it brakes without one. An emergency always has a cause, given by name
+const LET_GO = 2;    // m/s³, the most the brake is let go with, however late it was put on, short of an emergency
 const SLACK = 0.25;  // metres that are not worth braking harder for
 
 // Metres covered getting from speed v, with acceleration a now, down to `to`,
-// braking at no more than `brake` and changing it at `jerk`, ending with no braking.
-export function slowingDistance(v, a, to, brake, jerk) {
+// braking at no more than `brake`, putting it on at `jerk` and letting it go at
+// `soft`, ending with no braking.
+export function slowingDistance(v, a, to, brake, jerk, soft = jerk) {
   const over = v - to;
   if (over <= 0) return 0;
-  const peak = Math.sqrt(Math.max(0, jerk * over + a * a / 2)); // if there is no time to hold it
+  const peak = Math.sqrt(Math.max(0, (2 * over + a * a / jerk) / (1 / jerk + 1 / soft))); // if there is no time to hold it
   if (a < 0 && peak <= -a) return over * 2 / -a * (v + a * (2 * over / -a) / 3); // letting go already
   const b = Math.min(brake, peak);
-  const way = a > -b ? -1 : 1, t1 = Math.abs(a + b) / jerk;
-  const v1 = v + a * t1 + way * jerk * t1 * t1 / 2;
-  const d1 = v * t1 + a * t1 * t1 / 2 + way * jerk * t1 ** 3 / 6;
-  const v2 = to + b * b / (2 * jerk), t3 = b / jerk;
-  return d1 + Math.max(0, (v1 * v1 - v2 * v2) / (2 * b)) + to * t3 + jerk * t3 ** 3 / 6;
+  const way = a > -b ? -1 : 1, rate = a > -b ? jerk : soft, t1 = Math.abs(a + b) / rate;
+  const v1 = v + a * t1 + way * rate * t1 * t1 / 2;
+  const d1 = v * t1 + a * t1 * t1 / 2 + way * rate * t1 ** 3 / 6;
+  const v2 = to + b * b / (2 * soft), t3 = b / soft;
+  return d1 + Math.max(0, (v1 * v1 - v2 * v2) / (2 * b)) + to * t3 + soft * t3 ** 3 / 6;
 }
 
 // The gentlest braking that is down to `to` within d.
-function brakingFor(v, a, to, d, jerk) {
+function brakingFor(v, a, to, d, jerk, soft) {
   let low = 0.1, high = HARDEST;
   for (let n = 0; n < 12; n++) {
     const mid = (low + high) / 2;
-    if (slowingDistance(v, a, to, mid, jerk) > d) low = mid; else high = mid;
+    if (slowingDistance(v, a, to, mid, jerk, soft) > d) low = mid; else high = mid;
   }
   return high;
 }
 
 export function createPacer() {
-  let v = 0, a = 0, want = 0, jerk = FEEL.jerk, reason = '', frame = 1 / 60;
+  let v = 0, a = 0, want = 0, jerk = FEEL.jerk, reason = '', cause = null, hardFor = null, frame = 1 / 60;
   const slowing = new Map(); // what is being braked for: {asked: this frame, jerk: planned with}
+  let before = null, theirs = 0; // the speed of the car ahead last frame, and how hard it is braking
+  let close = false; // it stands too near to stop with the usual gap
 
-  function demand(acceleration, why, sharpness = FEEL.jerk) {
+  // `emergency` names what makes braking harder than FIRM right. Without it, it won't.
+  function demand(acceleration, why, sharpness = FEEL.jerk, emergency = null) {
+    if (!emergency) acceleration = Math.max(acceleration, -FIRM);
     if (acceleration >= want) return;
+    cause = acceleration < -FIRM ? emergency : null;
     want = acceleration;
     reason = why;
     jerk = sharpness;
@@ -59,23 +67,26 @@ export function createPacer() {
   return {
     get reason() { return reason; },
     get acceleration() { return a; },
-    reset(acceleration = 0) { a = acceleration; slowing.clear(); },
+    // What it is braking hard for, if it is.
+    get emergency() { return hardFor; },
+    reset(acceleration = 0) { a = acceleration; slowing.clear(); before = null; },
 
     begin(speed) {
       v = speed;
       want = FEEL.pull;
-      reason = '';
+      reason = ''; cause = null;
       for (const plan of slowing.values()) plan.asked = false;
     },
 
     // Gain or lose speed towards a limit that already applies.
-    cruise(limit, why = '') { demand(Math.max(-1, FEEL.settle * (limit - v)), why); },
+    cruise(limit, why = '', most = 1) { demand(Math.max(-most, FEEL.settle * (limit - v)), why); },
     demand,
 
     // Be down to `to` within d metres, braking at about `brake` if there is room.
-    // If there isn't, it brakes harder, unless it is only a wish. Returns how hard
-    // that is, or 0 if there's no need to begin yet.
-    reach(key, to, d, brake, why, wish = false) {
+    // If there isn't, it brakes harder: up to FIRM, or as hard as it takes for an
+    // emergency, but not at all for a wish. Returns how hard that is, or 0 if
+    // there's no need to begin yet.
+    reach(key, to, d, brake, why, { wish = false, emergency = null } = {}) {
       if (v <= to && a <= 0 && to > 0) return 0;
       if (to > 0 && d < 2 * v && v < to + 0.3) { demand(1.2 * (to - v), why); return 0; } // as good as there: settle, don't brake
       const calm = FEEL.plannedJerk;
@@ -85,43 +96,58 @@ export function createPacer() {
           if (slowingDistance(v, Math.max(a, 0), to, brake, calm) + v * FEEL.coast > d) demand(0, why);
           return 0;
         }
-        slowing.set(key, plan = { jerk: calm });
+        slowing.set(key, plan = { jerk: calm, soft: calm });
       }
       plan.asked = true;
       if (v <= to) { demand(0, why); return 0; }
-      if (a < 0 && a * a >= 2 * plan.jerk * (v - to)) { // the last part: let go as the speed gets there
+      if (a < 0 && a * a >= 2 * plan.soft * (v - to)) { // the last part: let go as the speed gets there
         const softer = a + a * a / (2 * (v - to)) * frame;
-        demand(Math.min(softer, to > 0 ? 0 : -FEEL.touchdown), why, plan.jerk * 1.15);
+        demand(Math.min(softer, to > 0 ? 0 : -FEEL.touchdown), why, plan.soft * 1.15, emergency);
         return -a;
       }
-      // Short of room, squeeze sooner before squeezing harder.
-      const spare = d - slowingDistance(v, a, to, brake, plan.jerk);
+      // Short of room, squeeze sooner before squeezing harder, but suddenly only if
+      // it would be hard otherwise.
+      const spare = d - slowingDistance(v, a, to, brake, plan.jerk, plan.soft);
       if (spare > 3 + v / 2) { slowing.delete(key); return 0; } // something else has slowed it
-      while (!wish && plan.jerk < 12 && slowingDistance(v, a, to, brake * 1.25, plan.jerk) > d + 3 * SLACK) plan.jerk *= 1.4;
-      const gentle = Math.max(-a, to > 0 ? 0 : FEEL.touchdown, brakingFor(v, a, to, d + SLACK, plan.jerk));
-      const b = Math.max(to > 0 ? 0 : FEEL.touchdown, Math.min(brakingFor(v, a, to, d, plan.jerk), gentle));
-      demand(-(wish ? Math.min(b, 2 * brake) : b), why, Math.max(FEEL.jerk, plan.jerk * 1.15));
+      while (!wish && plan.jerk < 12 && slowingDistance(v, a, to, Math.max(brake * 1.25, plan.jerk < 3 ? 0 : plan.jerk < 4.9 ? FIRM : 3.5), plan.jerk, plan.soft) > d + 3 * SLACK) {
+        plan.jerk *= 1.4;
+        plan.soft = Math.min(LET_GO, plan.jerk);
+      }
+      // A real emergency: then never mind how it feels at the end either.
+      if (emergency && plan.jerk >= 12 && slowingDistance(v, a, to, 3.5, plan.jerk, plan.soft) > d + 3 * SLACK) plan.soft = plan.jerk;
+      const gentle = Math.max(-a, to > 0 ? 0 : FEEL.touchdown, brakingFor(v, a, to, d + SLACK, plan.jerk, plan.soft));
+      const b = Math.max(to > 0 ? 0 : FEEL.touchdown, Math.min(brakingFor(v, a, to, d, plan.jerk, plan.soft), gentle));
+      demand(-(wish ? Math.min(b, 2 * brake) : b), why, Math.max(FEEL.jerk, plan.jerk * 1.15), emergency);
       return b;
     },
 
     // Keep a gap to a car ahead: metres from bumper to bumper, and its speed.
-    follow(gap, speed, why) {
+    // Behind one that stands it stops as it would at a line.
+    follow(gap, speed, why, emergency = null) {
+      const slowed = before === null || Math.abs(before - speed) > 1 ? null : (before - speed) / frame;
+      theirs = slowed === null ? 0 : theirs + (slowed - theirs) * Math.min(1, 4 * frame);
+      before = speed;
+      const room = gap - FEEL.gap;
+      if (speed < 0.3 && v < 0.6 && room < 1.5) return demand(-0.5, why);
+      close = speed < 0.3 && (close || v * v > 7 * Math.max(0.3, room));
+      if (speed < 0.3) { this.reach('lead', 0, close ? gap - 1.5 : room, FEEL.follow + 0.4, why, { emergency }); return; }
       const closing = v - speed;
       const ideal = FEEL.gap + Math.max(0, v * FEEL.headway + v * closing / (2 * Math.sqrt(FEEL.pull * FEEL.follow)));
       const ease = FEEL.pull * (1 - (ideal / Math.max(0.5, gap)) ** 2);
-      if (speed < 0.3 && v < 0.6 && gap < FEEL.gap + 1.5) return demand(-0.5, why);
-      // Braking that would only just be enough if it goes on slowing or stands still.
-      const need = closing > 0 ? closing * closing / (2 * Math.max(0.3, gap - FEEL.gap * 0.6)) : 0;
-      const urgent = need > 2 || gap < FEEL.gap * 0.6 && closing > -0.2;
-      demand(Math.max(-HARDEST, Math.min(ease, urgent ? -need * 1.15 : Infinity)), why, urgent ? 10 : ease < -1 ? 2.5 : FEEL.jerk);
+      // The steady braking that is just enough if it goes on as it is, or on slowing.
+      const near = Math.max(0.3, gap * 0.4 - 1, gap - FEEL.gap * 0.7 - speed);
+      let need = closing > 0 ? closing * closing / (2 * near) : 0;
+      if (theirs > 0.5) need = Math.max(need, v * v / (2 * (near + speed * speed / (2 * theirs))));
+      demand(-Math.min(HARDEST, Math.max(1.3, need * 1.1), -ease), why, Math.max(FEEL.jerk, Math.min(10, need * 1.8)), emergency);
     },
 
-    // The acceleration for this frame, in m/s².
-    step(dt) {
+    // The acceleration for this frame, in m/s². `eager` is how fast it may pick up.
+    step(dt, eager = FEEL.jerk) {
       frame = dt;
       for (const [key, plan] of slowing) if (!plan.asked) slowing.delete(key);
       if (v < 0.005) a = Math.max(a, -FEEL.touchdown); // standing: nothing left to ease off
-      a = Math.max(a - jerk * dt, Math.min(a + (want > 0 ? FEEL.jerk : Math.max(FEEL.jerk, jerk)) * dt, want));
+      a = Math.max(a - jerk * dt, Math.min(a + (want > 0 ? eager : Math.max(FEEL.jerk, jerk)) * dt, want));
+      hardFor = a < -FIRM - 0.05 ? cause ?? hardFor : null; // still for the same while it eases off
       return a;
     },
   };

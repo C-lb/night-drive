@@ -14,7 +14,7 @@
 
 import { AXLE, LENGTH, PEDAL_LAG, PEDAL_UP, STEER_LAG, WIDTH, curvatureOf, pedalsFor, steerFor } from './car.js';
 import { createJunctionWatch, createLookout } from './lookout.js';
-import { createPacer, slowingDistance } from './pace.js';
+import { FEEL, FIRM, createPacer, slowingDistance } from './pace.js';
 import { bendsOf, createPath } from './path.js';
 import { BACK_UP, CREEP, backing as backingBend, planRejoin, towardsLane } from './rejoin.js';
 import { makeRng } from './rng.js';
@@ -27,11 +27,13 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const LIGHT_BRAKE = 1.8, TURN_BRAKE = 1.9, LATE_BRAKE = 2.3; // m/s²: usual; for a turn; when there is less room
 const AMBER_BRAKE = 2.9, AMBER_JERK = 5; // the hardest it stops for a light that changes late
 const EASE = 0.45;           // m/s², drifting down to a lower cruising speed
+const OVER = 3.2;            // metres past the line where the nose is still clear of anyone crossing
 const LINE_GAP = 1;          // metres from the nose to the stop line
 // Towards a red light it slows early, so as to be still rolling when it turns
 // green. But crawling along half a street is worse than stopping: from further
 // off than `near`, only at this share of the limit or more.
 const ROLL = { slowest: 2.5, near: 28, share: 0.45 }; // m/s, metres
+const OVER_LIMIT = 2;        // m/s², the most it sheds when it takes over a car that is well over the limit
 const DOUBT = 0.8;           // seconds: it may cross the line just into amber, as anyone would
 const LATE_DOUBT = 1.7;      // and this far into it (of 3) rather than brake hard
 
@@ -39,13 +41,19 @@ const LATE_DOUBT = 1.7;      // and this far into it (of 3) rather than brake ha
 const SIGNAL = 3.3;          // seconds of blinker before slowing; the promise is 3
 const PROMISE = 3.02;
 const EARLY = 8;             // metres before the end of a junction where it's clear which turn a blinker means
+const UNSEEN = 1;            // m/s: slowing by this much before the blinker comes on is not noticed
 const SOONEST = 26, LATEST = 46, TARGET = [27, 38]; // seconds of driving from one turn to the next
 const LIGHT_DELAY = 2.5;     // seconds a light costs on average, not counting standing at it
 const WORTH_CAPPING = 0.62;  // never drive slower than this share of the limit for a turn's sake
 
 // How much it dislikes turning the same way again after 1, 2, 3.. of them, in
 // seconds: twice is fine, four times is going round the block.
-const AGAIN = [3, 40, 100, 200, 300];
+const AGAIN = [3, 40, 100, 300, 700];
+const NO_WAY_BACK = 60;      // more for each, if the next street only has turns that way too
+
+// Nor does it like streets it has just seen. In seconds, for each stretch driven
+// in the same direction lately that a turn would lead to, straight away or soon.
+const MEMORY = 1500, FRESH = 620, SEEN = { fresh: 26, old: 6, first: 1.6, ahead: 3 };
 
 // Changing lanes
 const BETWEEN = 1.2;         // seconds with the blinker off before it announces something else
@@ -57,6 +65,11 @@ const MOST_SIDEWAYS = 2.4;
 
 // Coming back to a lane
 const SECOND_THOUGHTS = 8;   // seconds driving towards a lane before it thinks again
+const SLOWING = 2.2;         // m/s², down to a speed at which it can steer back
+const LEAVING_ROAD = 2;      // m/s sideways, out of its lane, that call for more than that
+const FAR_OUT = 6;           // metres, and so does being this far from any lane going its way
+const BLOCKED = 2.5;         // seconds pushing against something before it tries the other way
+const STUCK = 9.8, LOST = 28; // seconds without getting anywhere, and of trying to get back in lane
 
 export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, latest: LATEST, target: TARGET } } = {}) {
   const rng = makeRng(`planner/${seed}`);
@@ -81,8 +94,13 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   let lights = { id: null };
   let busy = { id: null, at: 0, value: false };
   let blendCap = Infinity;
-  let recovery = null, still = 0;
-  let company = false;        // whether there is other traffic
+  let recovery = null;
+  let held = 0, spot0 = null; // seconds of trying without getting away from this place
+  let astray = 0;             // seconds spent getting back in lane
+  let last = null;            // where the car was at the last update
+  let clock = 0;
+  let seenAt = new Map();     // when it last drove each stretch, by its light. Only the last MEMORY seconds
+  let turnAhead = null;       // the part of the path that is the planned turn
 
   // --- The way ahead -----------------------------------------------------------
 
@@ -95,6 +113,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (enough && (!plan || path.parts.some(p => p.seg.light && p.seg.light === plan.light))) break;
       path.add(network.segment(plan && last.seg.id === plan.laneId ? plan.turnId : straightOn(last.seg)));
     }
+    turnAhead = plan ? turnPart() ?? null : null;
   }
   function reroute() {
     path.cutAfter(u + AXLE);
@@ -109,7 +128,14 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
 
   function limitOf(part) {
     if (isTurn(part)) return part.seg.limit * 0.98;
-    return Math.min(part.seg.limit * 0.995, plan && part.seg.id === plan.laneId ? plan.cap : Infinity);
+    return Math.min(part.seg.limit * 0.995, planned(part));
+  }
+  // The last block before a turn may be too short to signal in at full speed. Then
+  // it takes the whole street a little slower, rather than slow down for no reason to be seen.
+  function planned(part) {
+    if (!plan) return Infinity;
+    if (part.seg.id === plan.laneId) return plan.cap;
+    return !turnAhead || part.start < turnAhead.start ? plan.cap + UNSEEN : Infinity;
   }
 
   // Roughly how long the next `distance` metres take from speed v, if nothing is in the way.
@@ -120,9 +146,22 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     for (let n = 0; n < path.parts.length && at < end; n++) {
       const part = path.parts[n];
       if (part.end <= at) continue;
-      const top = limitOf(part), stop = Math.min(part.end, end), d = stop - at;
+      const top = limitOf(part), stop = Math.min(part.end, end);
       const next = path.parts[n + 1], out = part.end < end && next ? Math.min(top, limitOf(next)) : top;
-      v = Math.min(v, top);
+      if (v > top) { // over the limit: that takes a while to lose
+        const rate = v > top + 3 ? OVER_LIMIT : 0.8, slowing = (v * v - top * top) / (2 * rate);
+        if (slowing >= stop - at) {
+          const left = Math.sqrt(v * v - 2 * rate * (stop - at));
+          time += (v - left) / rate;
+          v = left;
+          at = stop;
+          continue;
+        }
+        time += (v - top) / rate;
+        at += slowing;
+        v = top;
+      }
+      const d = stop - at;
       const peak = Math.sqrt(Math.max(0, (2 * A * B * d + B * v * v + A * out * out) / (A + B)));
       if (peak < Math.max(v, out)) {
         const left = v > out ? out : Math.sqrt(v * v + 2 * A * d);
@@ -152,6 +191,49 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   }
   const changeRoom = v => CHANGE_SIGNAL * v + Math.max(CHANGE_MIN, CHANGE_TIME.min * v) + 8;
 
+  function sameSoFar() {
+    const other = lastTurns.findIndex(turn => turn !== lastTurns[0]);
+    return other < 0 ? lastTurns.length : other;
+  }
+
+  // How often it has been this way lately, in seconds of dislike.
+  function seenBefore(seg) {
+    const ago = clock - (seenAt.get(seg.light) ?? -Infinity);
+    return ago < FRESH ? SEEN.fresh : ago < MEMORY ? SEEN.old : 0;
+  }
+  const beyond = seg => network.segment(network.segment(straightOn(seg)).next[0]);
+  function seenAfter(turnId) {
+    let seg = network.segment(network.segment(turnId).next[0]), sum = 0;
+    for (let n = 0; n < SEEN.ahead; n++, seg = beyond(seg)) sum += seenBefore(seg) * (n ? 1 : SEEN.first);
+    return sum;
+  }
+  // Whether the street a turn leads to has a turn the other way at a good moment,
+  // so that it needn't go round and round: 0 if it does, 1 if not, between if it is rather late.
+  function noWayBack(turnId) {
+    const { turn, next } = network.segment(turnId);
+    let seg = network.segment(next[0]), time = seg.length / seg.limit + LIGHT_DELAY, changes = 0;
+    for (let k = 0; k < 24 && time < turnEvery.latest + 8; k++) {
+      if (time > turnEvery.soonest) {
+        for (const side of ['left', 'right']) {
+          for (let at = seg, n = 0; at; at = at.beside[side] && n++ < changes ? network.segment(at.beside[side]) : null) {
+            if (at.next.some(id => network.segment(id).turn !== 'straight' && network.segment(id).turn !== turn)) return clamp((time - turnEvery.latest) / 10, 0, 1);
+          }
+        }
+      }
+      if (!seg.next.some(id => network.segment(id).turn === 'straight')) return 1;
+      if (seg.length >= changeRoom(seg.limit)) changes++;
+      seg = beyond(seg);
+      time += (seg.length + 25) / seg.limit + LIGHT_DELAY;
+    }
+    return 1;
+  }
+  function remember(seg) {
+    if (!seg.light) return;
+    seenAt.delete(seg.light); // to the back: the map stays in order, oldest first
+    seenAt.set(seg.light, clock);
+    for (const [light, at] of seenAt) { if (clock - at < MEMORY) break; seenAt.delete(light); }
+  }
+
   // Looks along the street for turns that can be signalled in time, from this
   // lane or one that can be reached before them, and picks one that comes at a
   // good moment and doesn't just go round the block.
@@ -162,7 +244,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const start = nextLine(AXLE + 1);
     const options = [];
     let lane = start.seg, time = driven + timeFor(start.end - u - AXLE, v), room = Math.min(lane.length + EARLY, start.end - u - AXLE);
-    let queues = 0;  // seconds that other cars may cost
+    let metres = start.end - u - AXLE;
+    let known = 0;   // for streets it knows on the way there
     let changes = 0; // lanes long enough to change lanes on, so far
     for (let k = 0; k < 24 && (time < latest + 30 || !options.length); k++) {
       const straight = lane.next.some(id => network.segment(id).turn === 'straight');
@@ -172,7 +255,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
           const way = network.segment(id);
           if (way.turn === 'straight') continue;
           if (here ? cap < v + 0.2 : cap < seg.limit * WORTH_CAPPING) continue;
-          options.push({ laneId: seg.id, light: seg.light, turnId: id, turn: way.turn, cap, time, queues, moves, forced: !straight });
+          const slow = metres / Math.min(lane.limit, cap + UNSEEN) - metres / lane.limit;
+          options.push({ laneId: seg.id, light: seg.light, turnId: id, turn: way.turn, cap, time: time + slow, moves, known, forced: !straight });
         }
       };
       offer(lane, 0);
@@ -183,18 +267,22 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (room >= changeRoom(lane.limit)) changes++;
       const over = network.segment(straightOn(lane));
       lane = network.segment(over.next[0]);
+      metres += over.length + lane.length;
       time += (over.length + lane.length) / lane.limit + LIGHT_DELAY;
-      if (company) queues += LIGHT_DELAY;
       room = lane.length + EARLY;
+      known += seenBefore(lane);
     }
-    const last = lastTurns[0], other = lastTurns.findIndex(turn => turn !== last), same = other < 0 ? lastTurns.length : other;
+    const last = lastTurns[0], same = sameSoFar();
     let best = Infinity;
     for (const o of options) {
       if (o.time < soonest && !o.forced) continue;
-      const late = Math.max(0, o.time + o.queues - latest);
+      const late = Math.max(0, o.time - latest);
       const again = o.turn === last ? AGAIN[Math.min(same, AGAIN.length) - 1] : 0;
+      const row = o.turn === last ? same : 0;
+      const trap = row ? NO_WAY_BACK * Math.min(row, 3) * noWayBack(o.turnId) : 0;
       const slower = 45 * Math.max(0, 1 - o.cap / network.segment(o.laneId).limit);
-      const score = Math.abs(o.time - goal) + 10 * late + 60 * Math.max(0, late - 5) + again + slower + 3 * o.moves + (same > 3 ? 40 : 10) * rng(); // the more so to get out of a loop
+      const score = Math.abs(o.time - goal) + 10 * late + 60 * Math.max(0, late - 5) + again + trap + slower + 3 * o.moves
+        + 6 * Math.max(0, v - o.cap - UNSEEN) + o.known + seenAfter(o.turnId) + 10 * rng();
       if (score < best) { best = score; plan = o; }
     }
     reroute();
@@ -240,7 +328,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   // Works for any pair of lanes that run side by side.
   function updateChange(dt, state, others) {
     const v = state.speed, part = partAt(AXLE), onLane = part.seg.kind === 'lane';
-    const speed = Math.min(part.seg.limit, v + 1.5);
+    // As fast as it may be going by the time it moves over: it could be speeding up out of a turn.
+    const speed = Math.min(part.seg.limit, v + (change ? 1.5 : 1.5 + FEEL.pull * CHANGE_SIGNAL));
     const space = part.end - u - FRONT - 2, length = Math.max(CHANGE_MIN, CHANGE_TIME.min * speed);
     if (change?.moving) {
       signal(change.side, dt);
@@ -301,7 +390,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     return { colour, next: colour2 => lights.changes.find(c => c.at > time && c.colour === colour2)?.at ?? Infinity };
   }
 
-  // Someone else is still crossing our way over the junction. A look every 0.1s will do.
+  // For how many seconds someone else will still be crossing our way over the
+  // junction. A look every 0.1s will do.
   function isBusy(way, time, state, others) {
     if (busy.id !== way.id || time < busy.at || time >= busy.at + 0.1) busy = { id: way.id, at: time, value: watchJunction(way, state, others) };
     return busy.value;
@@ -336,7 +426,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (least + v * (PROMISE - signalled + 0.5) > room) pacer.demand(0, '');
       return true;
     };
-    const stop = (brake, why) => { if (!waitForBlinker()) pacer.reach(id, 0, room, brake, why); };
+    const sudden = asked === null ? 'taking over late' : null; // it has yet to pass its first line
+    const stop = (brake, why, emergency = sudden) => { if (!waitForBlinker()) pacer.reach(id, 0, room + (sudden ? 0.4 : 0), brake, why, { emergency }); };
 
     if (line.seg.light) {
       const { colour, next } = forecast(line.seg.light, time);
@@ -346,7 +437,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
         const wait = next('green') - time + 0.2, top = Math.min(limitOf(line), v + 3);
         const roll = wait < 45 ? rollingSpeed(v, wait, room, top) : 0;
         const slowest = room < ROLL.near ? Math.min(ROLL.slowest, Math.max(v, 1)) : ROLL.share * line.seg.limit;
-        if (v < 0.3 || roll < slowest || (path.blending && !change)) stop(LIGHT_BRAKE, waiting);
+        if (v < 0.3 || roll < slowest || (path.blending && !change)) stop(LIGHT_BRAKE, waiting, sudden ?? 'a red light');
         else if (roll < top - 0.05 && !waitForBlinker()) pacer.cruise(roll, waiting);
         return;
       }
@@ -357,14 +448,15 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (arrival > lasts + leeway && goingOn !== id) {
         const near = colour === 'amber' && stopping !== id && !easy && arrival < next('red') - 1;
         const canStop = !near && (v < 0.5 || slowingDistance(v, stopping === id ? pacer.acceleration : a, 0, AMBER_BRAKE, AMBER_JERK) < room + 0.6);
+        // (Well over the limit it needn't slow down before it is across.)
         if (canStop || time + nose / Math.max(1, v) > next('red') - 0.15) {
           // Too near the end of green to start off, or time to stop.
           stopping = id;
-          stop(colour === 'amber' ? LATE_BRAKE : LIGHT_BRAKE, waiting);
+          stop(colour === 'amber' ? LATE_BRAKE : LIGHT_BRAKE, waiting, sudden ?? 'a light that changed late');
           return;
         }
         if (isBusy(way, time, state, others)) { // no going on into someone
-          pacer.reach(id, 0, room, AMBER_BRAKE, 'Waiting for the junction to clear');
+          pacer.reach(id, 0, room, AMBER_BRAKE, 'Waiting for the junction to clear', { emergency: 'someone crossing' });
           return;
         }
         goingOn = id;
@@ -374,7 +466,13 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     if (room > slowingDistance(v, a, 0, LATE_BRAKE, 1.3) + v + 4) return;
     const noExit = lead && lead.at > line.end && lead.speed < 2.5
       && lead.at - LENGTH - 3.5 < path.parts[path.parts.indexOf(line) + 1].end - 4 + LENGTH / 2;
-    if (goingOn !== id && (noExit || isBusy(way, time, state, others))) pacer.reach(id, 0, room, LATE_BRAKE, 'Waiting for the junction to clear');
+    if (goingOn === id) return;
+    const clears = isBusy(way, time, state, others);
+    if (!noExit && !clears) return;
+    // Too late to stop calmly: only for someone who will still be there.
+    const calmly = slowingDistance(v, pacer.acceleration, 0, FIRM, 4) < room + 0.6;
+    if (!calmly && !noExit && clears + 0.5 < nose / Math.max(1, v)) { pacer.demand(0, ''); return; }
+    pacer.reach(id, 0, room, LATE_BRAKE, 'Waiting for the junction to clear', { emergency: clears ? 'someone crossing' : null });
   }
 
   // --- Coming back to a lane ---------------------------------------------------
@@ -390,11 +488,12 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   }
 
   // How much road is left to line up in, before a line where it will have to stop.
-  function roomToLineUp(time) {
+  function roomToLineUp(time, v) {
     const line = nextLine(FRONT - 6);
     const room = line.end - u - FRONT - LINE_GAP;
     if (!line.seg.light) return Infinity;
-    const passes = [time, time + Math.max(0, room) / 4, time + 1.5 + Math.max(0, room) / 2].every(t => network.lightState(line.seg.light, t) === 'green');
+    const left = Math.max(0, room);
+    const passes = (v > 8 ? [time, time + left / v + 0.5] : [time, time + left / 4, time + 1.5 + left / 2]).every(t => network.lightState(line.seg.light, t) === 'green');
     return passes ? Infinity : room;
   }
 
@@ -404,20 +503,24 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const rear = rearOf(state), v = Math.max(0, state.speed);
     const spot = path.project(rear.x, rear.z, u, true), off = wrap(state.heading - spot.heading);
     if (Math.abs(off) > 0.95 || Math.abs(spot.left) > 14) return false;
-    if (Math.abs(spot.left) < 0.6 && Math.abs(off) < 0.25) room = Infinity; // as good as in it
+    const near = Math.abs(spot.left) < 0.6 && Math.abs(off) < 0.25; // as good as in it
+    if (near) room = Infinity;
     const slope = Math.tan(off);
     for (let length = Math.max(7, 2 * v); length < Math.min(95, room); length *= 1.2) {
       path.blend(spot.u, length, spot.left, slope);
-      let most = 0, widest = 0;
+      let most = 0, widest = 0, bend = 0;
       for (let n = 0; n <= 16; n++) {
         const at = spot.u + length * n / 16, p = path.at(at), { x, z, curvature } = p;
         most = Math.max(most, Math.abs(curvature));
         const base = path.at(at, true);
         widest = Math.max(widest, Math.hypot(x - base.x, z - base.z));
+        bend = Math.max(bend, Math.abs(base.curvature));
       }
-      if (most > 0.17 || most * v * v > 1.6 || widest > Math.abs(spot.left) + 2) continue;
+      // In the middle of a turn the bend is there anyway.
+      const allowed = near ? clamp(bend * v * v + 0.7, 1.6, 3.2) : 1.6;
+      if (most > 0.17 || most * v * v > allowed || widest > Math.abs(spot.left) + 2) continue;
       u = spot.u;
-      blendCap = Math.sqrt(1.9 / Math.max(most, 1e-4));
+      blendCap = Math.sqrt((near ? 2.4 : 1.9) / Math.max(most, 1e-4));
       return true;
     }
     path.clearBlend();
@@ -435,7 +538,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
   // Chooses a lane to go to, and how. It may be any lane the car more or less
   // points along, not only the nearest.
   function chooseRejoin(time, state) {
-    const rear = rearOf(state), lanes = new Map();
+    const rear = rearOf(state), v = state.speed, lanes = new Map();
     for (const turned of [0, 1.2, -1.2]) {
       const spot = network.nearest(state.x, state.z, state.heading + turned), seg = network.segment(spot.id);
       lanes.set(seg.id, { seg, s: spot.s });
@@ -447,7 +550,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       u = path.project(rear.x, rear.z, s - AXLE).u;
       extend();
       const spot = path.project(rear.x, rear.z, u, true);
-      const way = planRejoin({ left: spot.left, off: wrap(state.heading - spot.heading), curvature: curvatureOf(state), room: roomToLineUp(time) });
+      const way = planRejoin({ left: spot.left, off: wrap(state.heading - spot.heading), curvature: curvatureOf(state), room: roomToLineUp(time, v) });
       if (way && (!best || way.cost < best.way.cost)) best = { seg, way, u: spot.u };
     }
     if (best) {
@@ -456,7 +559,13 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       extend();
     } else takeNearest(state);
     recovery.way = best?.way ?? { back: 0, wheel: 0 };
-    recovery.backed = recovery.since = 0;
+    recovery.backed = recovery.since = recovery.blocked = 0;
+  }
+
+  function backInLane(v) {
+    mode = 'lane';
+    choosePlan(v);
+    return null;
   }
 
   // Slows down, then makes for a lane, backing up first if that is quicker.
@@ -464,19 +573,16 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const v = state.speed;
     recovery.since += dt;
     if (!recovery.way) {
-      if (recovery.since > 0.2) { recovery.since = 0; takeNearest(state); }
+      takeNearest(state);
+      extend();
+      if (v > -0.05 && findBlend(state, roomToLineUp(time, v))) return backInLane(v);
       if (v < CREEP + 0.5) chooseRejoin(time, state);
     } else if (recovery.since > SECOND_THOUGHTS && recovery.backed >= recovery.way.back) chooseRejoin(time, state);
     extend();
     const backing = recovery.way && recovery.backed < recovery.way.back;
-    const room = roomToLineUp(time);
+    const room = roomToLineUp(time, v);
     if (recovery.way && !backing && room < 1 && recovery.since > 1) chooseRejoin(time, state); // a light has changed
-    if (!backing && v > -0.05 && findBlend(state, room)) {
-      mode = 'lane';
-      driven = 0;
-      choosePlan(v);
-      return null;
-    }
+    if (!backing && v > -0.05 && findBlend(state, room)) return backInLane(v);
     const rear = rearOf(state), spot = path.project(rear.x, rear.z, u, true);
     u = spot.u;
     reason = 'Getting back in lane';
@@ -484,7 +590,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     if (backing) {
       recovery.backed -= Math.min(0, v) * dt;
       recovery.since = 0;
-      if (inTheWay(state, others, false)) recovery.way = { back: 0, wheel: 0 };
+      recovery.blocked = v > -0.2 ? recovery.blocked + dt : 0;
+      if (inTheWay(state, others, false) || recovery.blocked > BLOCKED) { recovery.way = { back: 0, wheel: 0 }; recovery.blocked = 0; }
       const steer = steerFor(backingBend(recovery.way.wheel, spot.left, wrap(state.heading - spot.heading)), 0);
       if (v > 0.01) { recovery.up = 0; return { throttle: 0, brake: 0.9, steer }; }
       recovery.up += dt;
@@ -496,8 +603,22 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const gentle = Math.min(1, 3.4 / Math.max(0.01, v * v * Math.abs(bend)));
     const steer = steerFor(bend * gentle, v);
     if (v < -0.02) return { throttle: 0.9, brake: 0, steer };
-    if (v > CREEP + 0.5 || room < 1 || inTheWay(state, others, true)) return { throttle: 0, brake: 0.8, steer };
-    return { ...pedalsFor(clamp((CREEP - v) * 1.5, -2, 2), v), steer };
+    const someone = inTheWay(state, others, true);
+    if (recovery.way) {
+      recovery.blocked = v < 0.2 && !someone && room >= 1 ? recovery.blocked + dt : 0;
+      if (recovery.blocked > BLOCKED) { recovery.way = { back: 4, wheel: 0 }; recovery.backed = recovery.blocked = 0; }
+    }
+    pacer.begin(v);
+    const astray = Math.abs(spot.left) > 1 && v * Math.sin(wrap(state.heading - spot.heading)) * Math.sign(spot.left) > LEAVING_ROAD;
+    const farOut = Math.abs(spot.left) > FAR_OUT && v > 8;
+    if (someone) pacer.demand(-Math.max(1.5, v * v / 3), '', 20, 'someone in the way');
+    else if (v > CREEP + 0.5) pacer.demand(astray ? -5 : farOut ? -4 : -SLOWING, '', astray || farOut ? 15 : 4, 'off the road');
+    if (room < 1) pacer.demand(-Math.max(1, v * v / 2), '', 10, 'a red light');
+    else if (Number.isFinite(room) && v > 1.5) pacer.reach('line up', 0, room, LATE_BRAKE, '', { emergency: 'a red light' });
+    pacer.demand(clamp((CREEP - v) * 1.5, -SLOWING, 2), '', 4);
+    const before = pacer.acceleration, a = pacer.step(dt, 6);
+    if (v < 0.02 && a <= 0) return { throttle: 0, brake: 0.3, steer };
+    return { ...pedalsFor(a + (a - before) / dt * PEDAL_LAG, v), steer };
   }
 
   // --- Turning -----------------------------------------------------------------
@@ -524,8 +645,10 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const lane = nextLine(AXLE);
     if (lane.seg.id !== approach) { // past another junction
       approach = lane.seg.id;
+      remember(lane.seg);
       const missed = !plan || !path.parts.some(p => p.seg.light === plan.light && p.end > u + AXLE);
-      const late = plan && driven + timeFor(nextStart() - u - AXLE, v) > turnEvery.latest + 6;
+      const escaping = plan && sameSoFar() >= 3 && plan.turn !== lastTurns[0]; // that is worth a longer drive
+      const late = plan && !escaping && driven + timeFor(nextStart() - u - AXLE, v) > turnEvery.latest + 6;
       if (!change && (missed || late)) choosePlan(v);
     }
     if (change) return;
@@ -542,7 +665,12 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
 
   function mindRoad(v) {
     const here = partAt(AXLE);
-    pacer.cruise(limitOf(here));
+    const top = here.seg.limit * (isTurn(here) ? 0.98 : 0.995);
+    // Too late to stop for the light, it goes on as it is until it is over the line.
+    const holding = goingOn && goingOn === nextLine(FRONT).seg.id && v > top + 1;
+    if (holding) pacer.demand(0, '');
+    else pacer.cruise(top, '', OVER_LIMIT);
+    if (!isTurn(here)) pacer.cruise(planned(here), '', EASE);
     if (path.blending && u < path.blending.from + path.blending.length) pacer.cruise(blendCap);
     let hardest = 0, bend = null;
     for (const part of path.parts) {
@@ -551,8 +679,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
       if (d > 0 && limitOf(part) < v + 0.5) {
         const { cap, laneId } = plan ?? {};
         if (isTurn(part)) mindTurnSpeed(part, d - 0.5, v);
-        else if (part.seg.id === laneId && cap < part.seg.limit) pacer.reach(`${laneId}/cap`, cap, d - EARLY, EASE, '', true);
-        else pacer.reach(part.seg.id + '/limit', limitOf(part), d, TURN_BRAKE, '');
+        else if (part.seg.id === laneId && cap < part.seg.limit) pacer.reach(`${laneId}/cap`, cap, d - EARLY, EASE, '', { wish: true });
+        else if (!holding) pacer.reach(part.seg.id + '/limit', limitOf(part), d, TURN_BRAKE, '');
       }
       for (const p of bendsOf(part.seg)) {
         const to = part.start + p.s - u - AXLE;
@@ -601,7 +729,7 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const line = nextLine(AXLE);
     if (line.end < u + FRONT && asked !== line.seg.id) {
       asked = line.seg.id;
-      if (line.seg.light && v > 0.5 && network.lightState(line.seg.light, time) === 'red') overrun = line;
+      if (line.seg.light && network.lightState(line.seg.light, time) === 'red') overrun = line;
       const next = path.parts.find(p => p.seg.kind === 'lane' && p.start > line.start);
       if (next?.seg.light) network.requestGreen(next.seg.light, timeFor(next.end - u - FRONT, v), time);
       lights.id = null;
@@ -613,12 +741,14 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     updateChange(dt, state, others);
     mindRoad(v);
     const lead = others.length ? findLead(u, state, others, nextLine(FRONT).end) : null;
-    if (lead) pacer.follow(lead.gap, lead.speed, 'Keeping a gap');
+    if (lead) pacer.follow(lead.gap, lead.speed, 'Keeping a gap', 'a car in front');
     mindLine(time, v, lead, state, others);
     if (overrun) {
-      const over = u + AXLE - overrun.end;
-      if (over > 4 || network.lightState(overrun.seg.light, time) !== 'red') overrun = null;
-      else pacer.demand(-7, 'Waiting at a light', 40);
+      // It took over just past the line. It stays there, if it can stop short of the crossing cars.
+      const left = overrun.end + OVER - u - FRONT;
+      if (network.lightState(overrun.seg.light, time) !== 'red' || (v > 0.3 && v * v / (2 * AMBER_BRAKE) > left)) overrun = null;
+      else if (v < 0.3) pacer.demand(-0.5, 'Waiting at a light');
+      else pacer.reach('over the line', 0, left, LATE_BRAKE, 'Waiting at a light', { emergency: 'taking over late' });
     }
     const before = pacer.acceleration, a = pacer.step(dt);
 
@@ -636,32 +766,45 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     const most = MOST_SIDEWAYS / Math.max(1, v * v);
     const steer = steerFor(clamp(curvature, -most, most), v);
     const holding = v < 0.005 && a <= 0;
-    still = v < 0.2 && a > 0.3 ? still + dt : 0;
     if (holding) return { throttle: 0, brake: 0.3, steer: steerFor(curvatureOf(state), 0) };
     return { ...pedalsFor(a + (a - before) / dt * PEDAL_LAG, v), steer };
   }
 
   // Takes over a car, wherever it is and whatever it is doing.
   function engage(state) {
-    pacer.reset(0);
+    // Someone moved it: a new start. Otherwise it is as stuck as it was, and its
+    // brakes are as far on.
+    const moved = !last || Math.hypot(state.x - last.x, state.z - last.z) > Math.max(0.5, state.speed * 0.15) || Math.abs(wrap(state.heading - last.heading)) > 0.3;
+    if (moved) { held = astray = 0; last = null; }
+    pacer.reset(moved ? 0 : pacer.acceleration);
     blendCap = Infinity;
-    driven = still = signalled = 0;
+    signalled = 0;
     dark = BETWEEN;
     change = plan = approach = asked = overrun = goingOn = stopping = indicator = null;
     lights = { id: null };
-    recovery = { since: 0, way: null, backed: 0, up: 0 };
+    recovery = { since: 0, way: null, backed: 0, up: 0, blocked: 0 };
     takeNearest(state);
     mode = 'recover'; // until the next update, if it is in a lane or nearly
     extend();
     reason = 'Getting back in lane';
   }
 
+  // Whether it is getting anywhere. Waiting for a light or for someone doesn't count.
+  function mindProgress(dt, state, trying) {
+    const away = spot0 ? Math.hypot(state.x - spot0.x, state.z - spot0.z) : Infinity;
+    if (away > (mode === 'recover' ? 1.5 : 0.5)) { spot0 = { x: state.x, z: state.z }; held = 0; }
+    else if (trying) held += dt;
+    if (mode === 'recover') { if (trying) astray += dt; } else if (held === 0) astray = 0;
+    last = { x: state.x, z: state.z, heading: state.heading };
+  }
+
   function update(dt, time, state, others = []) {
-    company = others.length > 0;
+    clock = time;
     if (!mode) engage(state);
     let out = mode === 'recover' ? recover(dt, time, state, others) : follow(dt, time, state, others);
     out ??= mode === 'recover' ? recover(dt, time, state, others) : follow(dt, time, state, others);
     out ??= { throttle: 0, brake: 0.5, steer: 0 };
+    mindProgress(dt, state, mode === 'recover' ? Math.abs(state.speed) > 0.3 || out.brake !== 0.3 : out.throttle > 0);
     return { throttle: out.throttle, brake: out.brake, steer: out.steer, indicator };
   }
 
@@ -676,6 +819,8 @@ export function createPlanner(network, { seed, turnEvery = { soonest: SOONEST, l
     },
     get reason() { return reason; },
     // Pushing but going nowhere for 10 seconds: time to put the car back in the lane.
-    get stuck() { return still >= 10; },
+    get stuck() { return held >= STUCK || astray >= LOST; },
+    // What it is braking hard for, over 2.5 m/s²: null in all normal driving.
+    get emergency() { return pacer.emergency; },
   };
 }

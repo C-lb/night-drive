@@ -29,7 +29,7 @@ const mix = ([a, b], t) => a + (b - a) * t;
 
 export function createTraffic(network, { seed, count }) {
   const rng = makeRng(`traffic/${seed}`);
-  const isBusy = createJunctionWatch(network);
+  const busyFor = createJunctionWatch(network);
   const drivers = [], cars = [], everyone = []; // everyone: the player, then the cars
   let begun = false;
 
@@ -85,7 +85,7 @@ export function createTraffic(network, { seed, count }) {
 
     // Someone else is still crossing. A look every 0.1s will do.
     function isTaken(way, time) {
-      if (busy.id !== way.seg.id || time >= busy.at + 0.1 || time < busy.at) busy = { id: way.seg.id, at: time, value: isBusy(way.seg, state, everyone) };
+      if (busy.id !== way.seg.id || time >= busy.at + 0.1 || time < busy.at) busy = { id: way.seg.id, at: time, value: busyFor(way.seg, state, everyone) > 0 };
       return busy.value;
     }
 
@@ -103,20 +103,20 @@ export function createTraffic(network, { seed, count }) {
         if (goingOn !== id && (colour !== 'green' || late !== 'green')) {
           const atEase = slowingDistance(v, a, 0, HARD_BRAKE, 5) < room + 0.5;
           if (colour === 'red' || late === 'red' || v < 0.5 || atEase) {
-            pacer.reach(id, 0, room, colour === 'red' ? LIGHT_BRAKE : HARD_BRAKE, 'light');
+            pacer.reach(id, 0, room, colour === 'red' ? LIGHT_BRAKE : HARD_BRAKE, 'light', { emergency: 'a light' });
             if (v < 0.01 && room < 4) { // near enough, no creeping up
               pacer.demand(-0.5, 'light');
               held = WAKE;
             }
             return;
           }
-          if (isTaken(way, time)) return pacer.reach(id, 0, room, HARD_BRAKE, 'junction'); // no going on into someone
+          if (isTaken(way, time)) return pacer.reach(id, 0, room, HARD_BRAKE, 'junction', { emergency: 'someone crossing' }); // no going on into someone
           goingOn = id;
         }
       }
       if (room > slowingDistance(v, a, 0, 2.3, 1.3) + v + 4 || goingOn === id) return;
       const noExit = lead && lead.at > line.end && lead.speed < 2.5 && lead.at - LENGTH - 3.5 < way.end - 4 + LENGTH / 2;
-      if (noExit || isTaken(way, time)) pacer.reach(id, 0, room, 2.3, 'junction');
+      if (noExit || isTaken(way, time)) pacer.reach(id, 0, room, 2.3, 'junction', { emergency: 'someone crossing' });
     }
 
     function drive(dt, time) {
@@ -137,7 +137,7 @@ export function createTraffic(network, { seed, count }) {
         }
       }
       const lead = findLead(u, state, everyone, line.end);
-      if (lead) pacer.follow(lead.gap, lead.speed, 'lead');
+      if (lead) pacer.follow(lead.gap, lead.speed, 'lead', 'a car in front');
       mindLine(time, line, lead);
       if (v < 0.01 && (held -= dt) > 0) pacer.demand(-0.5, 'wake');
 

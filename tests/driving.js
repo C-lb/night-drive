@@ -23,6 +23,43 @@ export function touching(a, b) {
   return true;
 }
 
+const HARD = 2.5;      // m/s²: braking a passenger minds
+const EMERGENCY = 2.2; // m/s²: steady braking asked for from outside, that leaves no gentler way
+const CRAWL = 3;       // m/s
+
+// Metres to the bumper of the nearest car in front, in the lane or just about.
+function aheadOf(state, others) {
+  const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
+  let gap = Infinity;
+  for (const o of others) {
+    const dx = o.x - state.x, dz = o.z - state.z, along = dx * sin + dz * cos;
+    if (along > 0 && along < 90 && Math.abs(dx * cos - dz * sin) < 1.6) gap = Math.min(gap, along - LENGTH);
+  }
+  return gap;
+}
+
+// The steady braking the world asks for now, and what for: a car in front that is
+// slower, or a light that has just changed. A light that has long been red doesn't
+// count, nor does one that could be seen coming.
+function asked(state, others, seg, where, network, now) {
+  const sin = Math.sin(state.heading), cos = Math.cos(state.heading), v = state.speed;
+  let most = { rate: 0, cause: null };
+  for (const o of others) {
+    const dx = o.x - state.x, dz = o.z - state.z, along = dx * sin + dz * cos, left = dx * cos - dz * sin;
+    const turn = Math.cos(o.heading - state.heading), side = Math.abs(Math.sin(o.heading - state.heading));
+    if (along < 0 || along > 60 || Math.abs(left) > (WIDTH + WIDTH * Math.abs(turn) + LENGTH * side) / 2 + 0.3) continue;
+    const theirs = Math.max(0, o.speed * turn), gap = along - (LENGTH + LENGTH * Math.abs(turn) + WIDTH * side) / 2;
+    const rate = v > theirs ? (v - theirs) ** 2 / (2 * Math.max(0.5, gap - 1.5)) : 0;
+    if (rate > most.rate) most = { rate, cause: side > 0.5 ? 'a car across the way' : 'a car in front' };
+  }
+  const room = seg.length - where.s - LENGTH / 2;
+  if (seg.light && room > 0 && network.lightState(seg.light, now) !== 'green' && network.lightState(seg.light, now - 1) === 'green') {
+    const rate = v * v / (2 * Math.max(0.5, room));
+    if (rate > most.rate) most = { rate, cause: 'a light that has just changed' };
+  }
+  return most;
+}
+
 const parse = id => { const [kind, i, j, dir, a, b] = id.split('/'); return { kind, i, j, dir, a, b }; };
 
 export function drive({ style, seed, minutes, cars = 0, createTraffic, each, look = 3 }) {
@@ -39,7 +76,7 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
     style, seed, frames: 0, distance: 0, stops: 0, stopped: 0, longestStop: 0, stuck: 0,
     pull: 0, brake: 0, sideways: 0, jerk: 0, sideJerk: 0, over: 0, offset: 0, wobble: 0,
     red: 0, contacts: 0, strayed: 0, changes: 0, silentChanges: 0,
-    turns: [], turnFast: 0, blinkerFlicker: 0, plannerMs: 0, trafficMs: 0, junctionBlocked: 0, worst: {},
+    turns: [], turnFast: 0, blinkerFlicker: 0, emptyBlinks: 0, plannerMs: 0, trafficMs: 0, junctionBlocked: 0, sameWay: 0, lost: 0, hard: [], worst: {},
   };
   const top = (key, value, time) => { if (value > seen[key]) { seen[key] = value; seen.worst[key] = +time.toFixed(1); } };
   let where = network.nearest(state.x, state.z, state.heading), seg = network.segment(where.id);
@@ -48,6 +85,11 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
   let blinker = null, blinkerSince = 0, slowingAt = null, over = null, laneAt = 0, blinkerOffAt = null, lastTurn = null;
   let crossed = null;
   const inJunction = new Map();
+  let blinkerFrom = null;
+  const visits = [];              // the stretches of street driven, one way each: {t, key}
+  let onStretch = null, sameWay = 0;
+  let top10 = [], blinkerOn = null; // speeds while nothing but a turn could be the reason to slow; the last blinker
+  let need = [], hard = null;     // braking the world asked for lately; the hard braking going on
 
   const frames = Math.round(minutes * 60 / DT);
   for (let n = 0; n < frames; n++) {
@@ -70,9 +112,19 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
       top('jerk', Math.abs(accel[12] - accel[0]) / 0.2, now);
       top('sideJerk', Math.abs(side[12] - side[0]) / 0.2, now);
     }
+    // Hard braking, and whether anything outside the car called for it.
+    need.push(others.length || seg.light ? asked(state, others, seg, where, network, now) : { rate: 0 });
+    if (need.length > 90) need.shift();
+    if (-a > HARD) {
+      if (!hard) seen.hard.push(hard = { t: +now.toFixed(1), brake: 0, cause: null, said: null });
+      hard.brake = Math.max(hard.brake, -a);
+      const worst = need.reduce((x, y) => (y.rate > x.rate ? y : x));
+      if (worst.rate > EMERGENCY) hard.cause = worst.cause;
+      hard.said ??= planner.emergency;
+    } else if (a > -1) hard = null;
     seen.distance += v * DT;
     if (Math.abs(v) > 0.3) {
-      driving += DT;
+      if (!(v < CRAWL && aheadOf(state, others) < 12)) driving += DT; // creeping in a queue is waiting
       if (standing > 0.5) seen.stops++;
       standing = 0;
     } else { standing += DT; seen.stopped += DT; top('longestStop', standing, now); }
@@ -82,13 +134,26 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
     // The blinker
     if (indicator !== blinker) {
       if (blinker && !indicator) blinkerOffAt = now;
+      // It has to be followed by a turn or a change of lanes.
+      const lane = seg.id.split('/').at(-1), way = Math.round(state.heading / (Math.PI / 2));
+      if (blinker && blinkerFrom.lane === lane && Math.abs(Math.sin((blinkerFrom.way - way) * Math.PI / 2)) < 0.5) { seen.emptyBlinks++; seen.worst.emptyBlinks ??= +now.toFixed(1); }
+      if (indicator) blinkerFrom = { lane, way };
       if (indicator && now - (blinkerOffAt ?? -9) < 0.5) seen.blinkerFlicker++;
       blinker = indicator; blinkerSince = now;
+      if (indicator) blinkerOn = { side: indicator, t: now, lost: top10.length ? Math.max(...top10) - v : 0 };
     }
+    // Speed lost for no reason that shows, before a blinker explains it. The words lag
+    // the pedals a little, so whatever else slowed it wipes the slate.
+    if (/light|gap|lanes|bend|clear|^Turning (left|right)$/.test(why) || (others.length && aheadOf(state, others) < 40)) top10 = [];
+    else { top10.push(v); if (top10.length > 600) top10.shift(); }
 
     if (n % look === 0) {
       const before = seg, beforeId = where.id;
       where = network.nearest(state.x, state.z, state.heading);
+      if (seg.kind === 'junction' || where.id !== beforeId) {
+        const key = where.id.split('/').slice(1, 4).join('/');
+        if (network.segment(where.id).kind === 'lane' && key !== onStretch) visits.push({ t: now, key: onStretch = key });
+      }
       if (where.id !== beforeId) {
         seg = network.segment(where.id);
         const was = parse(beforeId), is = parse(where.id);
@@ -111,9 +176,12 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
             const left = seg.points[0].heading - network.segment(over.id).points[0].heading;
             const turn = Math.sin(left) > 0 ? 'left' : 'right';
             const way = network.segment(network.segment(over.id).next.find(id => network.segment(id).turn === turn));
-            seen.turns.push(lastTurn = { ...over, turn, signalled: over.indicator === turn, end: now, driveEnd: driving });
+            seen.turns.push(lastTurn = { ...over, turn, signalled: over.indicator === turn, lost: blinkerOn?.side === turn ? blinkerOn.lost : 0, end: now, driveEnd: driving });
             top('turnFast', over.fastest - way.limit, now);
             settled = now + 5;
+            sameWay = turn === seen.turns.at(-2)?.turn ? sameWay + 1 : 1;
+            top('sameWay', sameWay, now);
+            top('lost', lastTurn.lost, now);
           }
           over = null;
         }
@@ -156,6 +224,9 @@ export function drive({ style, seed, minutes, cars = 0, createTraffic, each, loo
   }
   seen.plannerMs /= seen.frames; seen.trafficMs /= seen.frames;
   seen.driving = driving;
+  seen.stretches = visits.length;
+  seen.repeats = visits.filter((v, n) => visits.some((w, m) => m < n && w.key === v.key && v.t - w.t < 600)).length;
+  seen.needless = seen.hard.filter(h => !h.cause);
   const gaps = seen.turns.map(t => t.sinceLast).filter(g => g !== null), full = seen.turns.map(t => t.startToStart).filter(g => g !== null);
   Object.assign(seen, {
     shortestGap: Math.min(...gaps), longestGap: Math.max(...gaps), longestCycle: Math.max(...full), sinceTurn: driving - (lastTurn?.driveEnd ?? 0),

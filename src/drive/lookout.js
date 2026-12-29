@@ -9,7 +9,7 @@ const FRONT = AXLE + LENGTH / 2;
 const STEP = 3, COUNT = 34;  // metres between the places looked at along the way, and how many
 const REACH = STEP * COUNT;
 const ELBOW_ROOM = 0.25;     // metres to the side that still count as in the way
-const LEAVING = 9;           // metres before the end of a junction
+const BESIDE = 1.2, ALIKE = 0.45; // metres and radians from our way: a car this near to it is on it
 const wrap = a => (Math.abs(a) > Math.PI ? Math.atan2(Math.sin(a), Math.cos(a)) : a);
 
 // lineAt: where along the path the next stop line is.
@@ -54,19 +54,28 @@ export function createLookout(path) {
 export function createJunctionWatch(network) {
   const sharedUntil = createMeetings(network);
 
-  // Whether someone is on the junction whose way still crosses `way`.
-  return function isBusy(way, state, others) {
+  const isOn = (points, o) => points.some(p => {
+    const dx = o.x - p.x, dz = o.z - p.z, sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+    return Math.abs(dx * sin + dz * cos) < 2 && Math.abs(dx * cos - dz * sin) < BESIDE && Math.cos(o.heading - p.heading) > Math.cos(ALIKE);
+  });
+
+  // How many seconds until everyone on the junction whose way still crosses `way`
+  // is past it: 0 if there is nobody.
+  return function busyFor(way, state, others) {
     const { points } = way, middle = points[points.length >> 1], [from] = points;
-    return others.some(o => {
-      if (o === state || Math.abs(o.x - middle.x) > 45 || Math.abs(o.z - middle.z) > 45) return false;
+    let longest = 0;
+    for (const o of others) {
+      if (o === state || Math.abs(o.x - middle.x) > 45 || Math.abs(o.z - middle.z) > 45) continue;
       const spot = network.nearest(o.x, o.z, o.heading), theirs = network.segment(spot.id);
-      if (theirs.kind !== 'junction' || theirs.id === way.id) return false;
+      if (theirs.kind !== 'junction' || theirs.id === way.id) continue;
       // One that came from our own lane is ahead of us, not across.
-      if (Math.hypot(theirs.points[0].x - from.x, theirs.points[0].z - from.z) < 1) return false;
-      // One about to leave by our own exit is ahead of us too.
-      if (theirs.next[0] === way.next[0] && spot.s > theirs.length - LEAVING) return false;
-      const until = sharedUntil(theirs.id, way.id);
-      return until >= 0 && until > spot.s - LENGTH / 2 - 0.5;
-    });
+      if (Math.hypot(theirs.points[0].x - from.x, theirs.points[0].z - from.z) < 1) continue;
+      // Nor is one on our own way, whichever way it came: the last few metres of a
+      // turn look just like those of the street it joins.
+      if (theirs.next[0] === way.next[0] && isOn(points, o)) continue;
+      const until = sharedUntil(theirs.id, way.id), left = until - (spot.s - LENGTH / 2 - 0.5);
+      if (until >= 0 && left > 0) longest = Math.max(longest, left / Math.max(1, o.speed));
+    }
+    return longest;
   };
 }

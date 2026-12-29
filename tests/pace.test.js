@@ -73,9 +73,28 @@ describe('pacer', () => {
   });
 
   test('brakes harder only when it has to, and then does', () => {
-    const out = run(14, 15, (p, u, x) => { p.cruise(14); p.reach('line', 0, 25 - x, 2, 'stop'); });
+    const out = run(14, 15, (p, u, x) => { p.cruise(14); p.reach('line', 0, 25 - x, 2, 'stop', { emergency: 'a test' }); });
     expect(out.at(-1).x).toBeLessThan(25.8);
     expect(most(out, s => -s.a)).toBeGreaterThan(3);
+  });
+
+  test('never brakes over 2.5 without a cause, and names the cause while it does', () => {
+    for (const emergency of [null, 'a test']) {
+      const pacer = createPacer(), said = new Set();
+      let v = 14, room = 25, hardest = 0;
+      for (let n = 0; n < 60 * 10; n++) {
+        pacer.begin(v);
+        pacer.reach('line', 0, room, 2, 'stop', { emergency });
+        const a = pacer.step(DT);
+        if (a < -2.5) said.add(pacer.emergency);
+        hardest = Math.max(hardest, -a);
+        const next = Math.max(0, v + a * DT);
+        room -= (v + next) / 2 * DT;
+        v = next;
+      }
+      if (emergency) expect([...said]).toEqual([emergency]);
+      else expect(hardest).toBeLessThan(2.5);
+    }
   });
 
   test('follows a slower car at a steady gap', () => {
@@ -92,11 +111,55 @@ describe('pacer', () => {
       let lead = { x: 30, v: 14 };
       const out = run(14, 20, (p, u, x) => {
         lead.v = Math.max(0, lead.v - hard * DT); lead.x += lead.v * DT;
-        p.cruise(14); p.follow(lead.x - x, lead.v, 'gap');
+        p.cruise(14); p.follow(lead.x - x, lead.v, 'gap', 'a test');
       });
       expect(out.at(-1).v).toBe(0);
       expect(lead.x - out.at(-1).x).toBeGreaterThan(1.5);
       expect(lead.x - out.at(-1).x).toBeLessThan(6);
+    }
+  });
+
+  test('braking for a standing car is no harder than it has to be, and never a jolt', () => {
+    for (const [speed, gap, allowed] of [[13.5, 60, 2.2], [13.5, 45, 2.5], [13.5, 35, 3.6], [10, 30, 2.3]]) {
+      const pacer = createPacer();
+      let v = speed, left = gap, hardest = 0, before = [], jerk = 0;
+      for (let n = 0; n < 60 * 25; n++) {
+        pacer.begin(v);
+        pacer.follow(left, 0, '', 'a test');
+        const a = pacer.step(DT);
+        before.push(a);
+        if (before.length > 13) before.shift();
+        jerk = Math.max(jerk, Math.abs(a - before[0]) / 0.2);
+        hardest = Math.max(hardest, -a);
+        const next = Math.max(0, v + a * DT);
+        left -= (v + next) / 2 * DT;
+        v = next;
+      }
+      expect(hardest, `${speed} ${gap}`).toBeLessThan(allowed);
+      expect(jerk, `${speed} ${gap}`).toBeLessThan(6);
+      expect(v).toBeLessThan(0.05);
+      expect(left).toBeGreaterThan(1.5);
+    }
+  });
+
+  test('a late stop starts quickly but still lets go gently', () => {
+    for (const [speed, room] of [[12, 32], [14, 42], [8, 16]]) {
+      const pacer = createPacer();
+      let v = speed, left = room, before = [], easing = 0;
+      for (let n = 0; n < 60 * 15; n++) {
+        pacer.begin(v);
+        pacer.reach('line', 0, left, 2.3, '', { emergency: 'a test' });
+        const a = pacer.step(DT);
+        before.push(a);
+        if (before.length > 13) before.shift();
+        easing = Math.max(easing, (a - before[0]) / 0.2);
+        const next = Math.max(0, v + a * DT);
+        left -= (v + next) / 2 * DT;
+        v = next;
+      }
+      expect(easing, `${speed} ${room}`).toBeLessThan(3.5);
+      expect(v).toBeLessThan(0.02);
+      expect(left).toBeGreaterThan(-0.7); // of the metre kept in front of a line
     }
   });
 });
