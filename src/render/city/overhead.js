@@ -15,7 +15,9 @@ export function hasRailway(plan, i, j, look) {
   if (!over) return false;
   const inside = (a, b) => over.districts.includes(plan.block(a, b).district);
   if (!(inside(i, j) || inside(i - 1, j))) return false;
-  return plan.streetX(i).class === 'avenue';
+  // Avenues have it, and every other street, so that no block is without it.
+  const avenue = n => plan.streetX(n).class === 'avenue';
+  return avenue(i) || (i % 2 === 0 && !(avenue(i - 1) && avenue(i + 1)));
 }
 
 export function* buildOverhead(plan, i, j, look, content) {

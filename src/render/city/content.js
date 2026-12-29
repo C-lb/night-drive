@@ -8,7 +8,7 @@
 //   boxes   {x, y, z, sx, sy, sz, yaw, pitch, colour, kind}  x, y, z is the centre
 //   walls   {x, y, z, w, h, yaw, bays, floors, face, seed, lit, tint, grime}  bottom centre
 //   shops   {x, y, z, w, h, yaw, kind, state, seed, tint}  bottom centre
-//   signs   {x, y, z, w, h, d, yaw, board, tubes, colours: [a, b, panel], power, flicker, over}  centre
+//   signs   {x, y, z, w, h, d, yaw, board, tubes, colours: [a, b, panel], power, flicker, frame, wear, over}  centre
 //   lights  {x, y, z, colour, power, yaw, wide}  what falls on whatever is near; wide: all round
 //   ground  triangles: corners [x, y, z] and marks [kind, u, v]
 //   cars, trees, steam   {x, z, yaw, …}

@@ -13,6 +13,7 @@ export function boardsOf(look) {
     ...signs.directions.map(([text, sub]) => ({ shape: 'way', text, sub, aspect: 4.2 })),
     { id: 'station', shape: 'way', text: signs.station[0], sub: signs.station[1], aspect: 5.5 },
     { id: 'noRight', shape: 'ban', turn: 1, aspect: 1 }, { id: 'noLeft', shape: 'ban', turn: -1, aspect: 1 },
+    ...signs.drawings.map(icon => ({ id: `drawing/${icon}`, shape: 'drawing', icon, aspect: 1 })),
   ].map(b => ({ ...b, aspect: b.aspect ?? aspectOf(b) }));
 }
 

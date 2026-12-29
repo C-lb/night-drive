@@ -25,7 +25,7 @@ export const hongkong = {
     slow: 0.25,
     medianFence: true,
     railings: 0.55,                  // share of kerb sides with a fence near the junction
-    lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffc98a, power: 78, junction: { reach: 5, share: 0.9 } },
+    lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffd6a8, power: 46, junction: { reach: 5, share: 1.3 } },
     parked: { share: 0.5, kinds: { taxi: 3, saloon: 4, van: 3, minibus: 1, hatch: 3 } },
     steam: 0.35,
   },
@@ -36,6 +36,8 @@ export const hongkong = {
     taxi: { paint: 0xb0121a, roof: [0xd9d6cc] },
     minibus: { paint: 0xe8dca8, roof: [0x0f7446, 0x0f7446, 0xb01c1c] },
   },
+
+  shopTints: PLASTER, // the pillars between shop fronts
 
   // Building types. `faces` are layers from facades.js.
   kinds: {
@@ -76,7 +78,7 @@ export const hongkong = {
     neon: {
       kinds: { tonglau: 4, composite: 5, pencil: 2, commercial: 4 }, corners: { composite: 3, commercial: 3 },
       behind: { count: [2, 4], kinds: { pencil: 3, commercial: 1 } },
-      signs: { blades: [1, 4], wall: 0.75, roof: 0.4, reach: 1, neon: 0.62 }, open: 0.85, clutter: 0.45, trees: 0.04,
+      signs: { blades: [2, 5], wall: 0.75, roof: 0.4, reach: 1.15, neon: 0.62 }, open: 0.85, clutter: 0.45, trees: 0.04,
     },
     offices: {
       kinds: { office: 6, commercial: 2 }, corners: { office: 1 },
@@ -85,8 +87,9 @@ export const hongkong = {
     },
     lowrise: {
       kinds: { lowhouse: 7, tonglau: 3 }, corners: { lowhouse: 2, tonglau: 1 },
-      behind: { count: [1, 2], kinds: { pencil: 1 } },
-      signs: { blades: [0, 1], wall: 0.35, roof: 0.02, reach: 0.4, neon: 0.45 }, open: 0.42, clutter: 0.6, trees: 0.45,
+      behind: { count: [0, 0], kinds: { pencil: 1 } },
+      // Below nothing is nothing: a sign on every third front
+      signs: { blades: [-1, 1], wall: 0.12, roof: 0, reach: 0.22, neon: 0.3, strength: 0.5 }, open: 0.3, clutter: 0.6, trees: 0.8,
     },
     elevated: {
       kinds: { composite: 5, tonglau: 3, commercial: 2 }, corners: { composite: 1, commercial: 1 },

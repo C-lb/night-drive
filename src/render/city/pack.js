@@ -2,6 +2,7 @@
 
 import { FACES } from './faceNames.js';
 import { SHOPS, STATES } from './shopNames.js';
+import { FRAMES } from './signs.js';
 
 // How many of each a piece can hold; sizes are numbers for each one.
 export const ROOM = { boxes: 6800, walls: 330, shops: 160, signs: 330, corners: 3600 };
@@ -69,11 +70,11 @@ export function* pack(content, to, find) {
   take('signs').slice(0, count.signs).forEach((s, n) => {
     const { layer, u0, v0, u1, v1 } = find(s.board);
     to.signs.a.set([s.x, s.y, s.z, s.yaw], n * 4);
-    to.signs.b.set([s.w, s.h, s.d, s.flicker], n * 4);
+    to.signs.b.set([s.w, s.h, s.d, s.flicker * 0.99 + Math.floor((s.wear ?? 0) * 9.99)], n * 4); // two numbers in one
     to.signs.place.set([u0, v0, u1, v1], n * 4);
     colour(to.signs.first, n, s.colours[0], layer);
     colour(to.signs.second, n, s.colours[1], byte(s.power / 10));
-    colour(to.signs.third, n, s.colours[2], s.tubes ? 1 : s.round ? 2 : 0);
+    colour(to.signs.third, n, s.colours[2], (s.tubes ? 1 : s.round ? 2 : 0) + 3 * Math.max(0, FRAMES.indexOf(s.frame)));
   });
   count.ground = Math.min(content.ground.corners.length / 3, ROOM.corners);
   to.ground.position.set(content.ground.corners.slice(0, count.ground * 3));

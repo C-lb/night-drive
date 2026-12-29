@@ -9,6 +9,7 @@ import { diceFor } from './dice.js';
 import { takenOverhead } from './overhead.js';
 import { aspectOf } from './signBoards.js';
 import { RAISED } from './streets.js';
+import { createWordings } from './wordings.js';
 
 const STEEL = 0x3c3e40;
 const APART = 1.1; // metres between two signs along the street
@@ -18,17 +19,26 @@ export const FASCIA = { low: 3.05, height: 0.95 };
 export function* buildSigns(plan, i, j, look, content, sites, halfRoads, insets) {
   const mood = look.districts[plan.block(i, j).district], taken = { '+z': [], '-z': [], '+x': [], '-x': [] };
   const blocked = takenOverhead(plan, i, j, look);
+  const { boards, shops, drawings } = look.signs, numbered = shape => boards.flatMap((b, n) => (b.shape === shape ? [n] : []));
+  const words = createWordings(plan, i, j, { up: numbered('up'), across: numbered('across'), shop: shops.map((_, n) => n) });
+  // A board for a place: {board, aspect}, with a drawing on it if all the words are taken
+  const boardFor = ({ pick, chance }, shape, site, [x, , z]) => {
+    const n = words(shape, site.street, x, z);
+    if (n === null && chance(0.6)) return null;
+    return n === null ? { board: `drawing/${pick(drawings)}`, aspect: 1 } : { board: n, aspect: aspectOf(boards[n]) };
+  };
   for (const [n, site] of sites.entries()) {
     const d = diceFor(plan, `signs/${i}/${j}/${n}`);
+    // A cut corner takes its words from the street its first side is on.
+    site.street = site.side ?? sites[n - 1].side;
     if (site.lobby) lobby(content, d, site);
-    else shopFronts(content, d, site, look, mood);
-    if (site.side) blades(content, d, site, look, mood, taken[site.side], insets[site.side], halfRoads[site.side], blocked);
-    wallSigns(content, d, site, look, mood);
+    else shopFronts(content, d, site, look, mood, words);
+    if (site.side) blades(content, d, site, look, mood, taken[site.side], insets[site.side], halfRoads[site.side], blocked, boardFor);
+    wallSigns(content, d, site, look, mood, boardFor);
     yield;
   }
 }
 
-const boardsOf = (look, shape) => look.signs.boards.map((board, index) => ({ ...board, index })).filter(b => b.shape === shape);
 // Boards are numbered as in atlas order: `boards`, then `shops`, then street names.
 export const shopBoard = (look, n) => look.signs.boards.length + n;
 export const streetBoard = (look, n) => look.signs.boards.length + look.signs.shops.length + n;
@@ -49,36 +59,44 @@ function shine(content, sign, dress, { wide = true, yaw = sign.yaw, strength = 1
   if (dress.second !== undefined && dress.second !== dress.glow) content.lights.push({ x: sign.x, y: sign.y - sign.h * 0.3, z: sign.z, colour: dress.second, power: power * 0.4, yaw, wide });
 }
 
+// What the edge of a sign is like, and how old it looks, from 0 to 1
+export const FRAMES = ['plain', 'open', 'round', 'bulbs'];
+const wear = ({ rng }, { tubes }) => {
+  const k = rng(), frame = tubes ? (k < 0.42 ? 'plain' : k < 0.72 ? 'open' : k < 0.86 ? 'round' : 'bulbs') : k < 0.55 ? 'plain' : k < 0.85 ? 'round' : 'bulbs';
+  return { frame, wear: rng() ** 1.7 };
+};
+
 const flicker = ({ rng }) => (rng() < 0.05 ? 0.3 + rng() * 0.7 : 0);
 
 // ---- At street level ----
 
-function shopFronts(content, d, site, look, mood) {
+function shopFronts(content, d, site, look, mood, words) {
   const { rng, chance, pick } = d, { frame, from, to, over } = site, w = to - from;
-  const ground = site.ground, out = 0; // under an arcade the shops stay back
+  const { strength: bright = 1 } = mood.signs, ground = site.ground, out = 0; // under an arcade the shops stay back
   const units = Math.max(1, Math.round(w / (3.8 + rng() * 1.4))), wide = w / units;
   const door = site.cut || units < 2 ? -1 : rng() < 0.5 ? 0 : units - 1; // the way up to the flats
   const covered = !over && chance(site.canopyShare);
   if (covered) canopy(content, d, site);
   for (let n = 0; n < units; n++) {
     const s = from + (n + 0.5) * wide, [x, , z] = frame.at(s, out), isDoor = n === door;
-    const open = !isDoor && chance(mood.open), shop = Math.floor(rng() * look.signs.shops.length), { kind } = look.signs.shops[shop];
+    const shop = isDoor ? null : words('shop', site.street, x, z, 2), open = shop !== null && chance(mood.open), { kind } = look.signs.shops[shop ?? 0];
     content.shops.push({
-      x, y: RAISED, z, w: wide, h: ground, yaw: frame.yaw, kind, state: isDoor ? 'door' : open ? 'open' : 'shut', seed: rng(), tint: pick(look.kinds.tonglau.tints),
+      x, y: RAISED, z, w: wide, h: ground, yaw: frame.yaw, kind, state: isDoor ? 'door' : open ? 'open' : 'shut', seed: rng(), tint: pick(look.shopTints),
     });
     if (isDoor) {
       const [a, b, c] = frame.at(s, 0.7, 2.9);
       content.lights.push({ x: a, y: b, z: c, colour: 0xdfffe8, power: 1.6, yaw: frame.yaw, wide: false });
       continue;
     }
+    if (shop === null) continue; // a shutter without a name
     const dress = colours(d, look, 0.22), lit = open || chance(0.35);
     const low = RAISED + Math.min(FASCIA.low, ground - FASCIA.height - 0.15), [fx, , fz] = frame.at(s, out + 0.14);
     const sign = { x: fx, y: low + FASCIA.height / 2, z: fz, w: wide - 0.12, h: FASCIA.height, d: 0.24, yaw: frame.yaw };
-    content.signs.push({ ...sign, board: shopBoard(look, shop), ...pickOf(dress), power: lit ? dress.power * 0.8 : 0.06, flicker: flicker(d), over: false });
-    if (lit) shine(content, { ...sign, x: frame.at(s, 0.9)[0], z: frame.at(s, 0.9)[2] }, dress, { wide: false, strength: 0.8 });
+    content.signs.push({ ...sign, board: shopBoard(look, shop), ...pickOf(dress), power: lit ? dress.power * 0.8 * bright : 0.06, flicker: flicker(d), over: false, cut: site.cut });
+    if (lit) shine(content, { ...sign, x: frame.at(s, 0.9)[0], z: frame.at(s, 0.9)[2] }, dress, { wide: false, strength: 0.8 * bright });
     if (open) {
       const [a, , c] = frame.at(s, 1.3);
-      content.lights.push({ x: a, y: 1.5, z: c, colour: pick([0xfff0d2, 0xf2f8ff, 0xffe2b0]), power: 9, yaw: frame.yaw, wide: false });
+      content.lights.push({ x: a, y: 1.5, z: c, colour: pick([0xfff0d2, 0xf2f8ff, 0xffe2b0]), power: 9 * bright, yaw: frame.yaw, wide: false });
     }
     if (!covered && !over && chance(0.4)) awning(content, d, frame, s, wide);
   }
@@ -110,20 +128,21 @@ function lobby(content, { rng }, site) {
 
 // ---- Sticking out ----
 
-function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked) {
-  const { rng, whole, pick, chance } = d, { frame, from, to } = site, { signs } = look;
-  const ups = boardsOf(look, 'up'), acrosses = boardsOf(look, 'across'), top = Math.min(site.top - 0.5, 27);
+function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked, boardFor) {
+  const { rng, whole, chance } = d, { frame, from, to } = site, { signs } = look, { strength: bright = 1 } = mood.signs;
+  const top = Math.min(site.top - 0.5, 27);
   const farthest = inset + halfRoad * 0.94;
   for (let n = 0, count = whole(mood.signs.blades) * (to - from > 15 ? 2 : 1); n < count; n++) {
-    const tall = chance(0.5), board = pick(tall ? ups : acrosses);
-    const aspect = aspectOf(board);
+    const tall = chance(0.5), about = from + 0.6 + rng() * (to - from - 1.2), found = boardFor(d, tall ? 'up' : 'across', site, frame.at(about, 0));
+    if (!found) continue;
+    const { board, aspect } = found;
     let w, h;
-    if (tall) { w = 1.05 + rng() * 0.75; h = w / aspect; if (h > top - 6) { h = top - 6; w = h * aspect; } } else {
+    if (tall && aspect < 1) { w = 1.05 + rng() * 0.75; h = w / aspect; if (h > top - 6) { h = top - 6; w = h * aspect; } } else {
       w = (2.2 + rng() * 4.2) * mood.signs.reach + 0.8; h = w / aspect; if (h > 3.6) { h = 3.6; w = h * aspect; }
     }
     if (h < 1) continue;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const s = from + 0.6 + rng() * (to - from - 1.2), gap = site.over + 0.35 + rng() * 0.5;
+      const s = Math.min(to - 0.6, Math.max(from + 0.6, about + (attempt ? (rng() - 0.5) * 8 : 0))), gap = site.over + 0.35 + rng() * 0.5;
       const near = gap, far = near + w, overRoad = far > inset;
       const low = (overRoad ? signs.clearance : signs.overPavement + RAISED + (tall ? 0.9 : 1.6)), y = low + h / 2 + rng() * rng() * Math.max(0, top - low - h);
       if (far > farthest || y + h / 2 > top + 1) { w = Math.max(0.8, Math.min(w * 0.8, farthest - near - 0.05)); h = w / aspect; continue; }
@@ -136,8 +155,8 @@ function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked) {
       taken.push(here);
       const dress = colours(d, look, mood.signs.neon);
       const sign = { x, y, z, w, h, d: dress.tubes ? 0.22 : 0.34, yaw: frame.yaw + Math.PI / 2 };
-      content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power, flicker: flicker(d), over: overRoad });
-      shine(content, sign, dress);
+      content.signs.push({ ...sign, board, ...pickOf(dress), ...wear(d, dress), power: dress.power * bright, flicker: flicker(d), over: overRoad });
+      shine(content, sign, dress, { strength: bright });
       hang(content, frame, s, near, far, y, h, site.over);
       break;
     }
@@ -152,28 +171,30 @@ function hang(content, frame, s, near, far, y, h, from) {
   for (const side of [-0.7, 0.7]) content.bar(KIND.metal, STEEL, frame.at(s + side, from, y + h / 2 + lift), frame.at(s, near + (far - near) * 0.8, y + h / 2 + 0.1), 0.035);
 }
 
+const blank = ({ pick }, look) => ({ board: `drawing/${pick(look.signs.drawings)}`, aspect: 1 });
+
 // ---- Flat on the wall, and on the roof ----
 
-function wallSigns(content, d, site, look, mood) {
-  const { rng, chance, pick } = d, { frame, from, to, out, bottom, top } = site, w = to - from;
+function wallSigns(content, d, site, look, mood, boardFor) {
+  const { rng, chance, pick } = d, { frame, from, to, out, bottom, top } = site, w = to - from, { strength: bright = 1 } = mood.signs;
   if (w > 3 && chance(mood.signs.wall) && top - bottom > 5) {
-    const tall = !site.cut && chance(0.45), board = pick(boardsOf(look, tall ? 'up' : 'across')), aspect = aspectOf(board);
-    const high = Math.min(tall ? top - bottom - 1.5 : 3.2, (tall ? 1.3 + rng() * 0.9 : Math.min(w * 0.86, 4 + rng() * 6)) / aspect), wide = high * aspect;
-    const s = tall ? (chance(0.5) ? from + wide / 2 + 0.3 : to - wide / 2 - 0.3) : (from + to) / 2, y = bottom + 0.7 + high / 2 + (chance(0.3) ? 3.2 : 0);
+    const tall = !site.cut && chance(0.45), left = chance(0.5), { board, aspect } = boardFor(d, tall ? 'up' : 'across', site, frame.at(tall ? (left ? from + 1.2 : to - 1.2) : (from + to) / 2, 0)) ?? blank(d, look);
+    const high = Math.min(tall ? top - bottom - 1.5 : 3.2, (tall ? 1.3 + rng() * 0.9 : Math.min(w * 0.86, 4 + rng() * 6) * Math.min(1, mood.signs.reach + 0.35)) / aspect), wide = high * aspect;
+    const s = tall ? (left ? from + wide / 2 + 0.3 : to - wide / 2 - 0.3) : (from + to) / 2, y = bottom + 0.7 + high / 2 + (chance(0.3) ? 3.2 : 0);
     if (y + high / 2 < top) {
       const reach = site.cages > 0 || site.units > 0.3 ? 1.05 : 0.45, dress = colours(d, look, mood.signs.neon + 0.15), [x, , z] = frame.at(s, out + reach);
-      const sign = { x, y, z, w: wide, h: high, d: 0.25, yaw: frame.yaw };
-      content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power, flicker: flicker(d), over: false });
+      const sign = { x, y, z, w: wide, h: high, d: 0.25, yaw: frame.yaw, cut: site.cut };
+      content.signs.push({ ...sign, board, ...pickOf(dress), ...wear(d, dress), power: dress.power * bright, flicker: flicker(d), over: false });
       const [a, , b] = frame.at(s, out + reach + 0.6);
-      shine(content, { ...sign, x: a, z: b }, dress, { strength: 0.9 });
+      shine(content, { ...sign, x: a, z: b }, dress, { strength: 0.9 * bright });
       for (const side of [-0.35, 0.35]) content.bar(KIND.metal, STEEL, frame.at(s + side * wide, out, y), frame.at(s + side * wide, out + reach, y), 0.07);
     }
   }
   if (w > 7 && top < 45 && chance(mood.signs.roof)) {
-    const board = pick(boardsOf(look, 'across')), high = Math.min(5, Math.min(w * 0.85, 13) / aspectOf(board)), wide = high * aspectOf(board), y = top + 1.4 + high / 2, dress = colours(d, look, 0.8);
+    const { board, aspect } = boardFor(d, 'across', site, frame.at((from + to) / 2, 0)) ?? blank(d, look), high = Math.min(5, Math.min(w * 0.85, 13) / aspect), wide = high * aspect, y = top + 1.4 + high / 2, dress = colours(d, look, 0.8);
     const [x, , z] = frame.at((from + to) / 2, out - 0.8), sign = { x, y, z, w: wide, h: high, d: 0.3, yaw: frame.yaw };
-    content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power * 1.15, flicker: flicker(d), over: false });
-    shine(content, sign, dress);
+    content.signs.push({ ...sign, board, ...pickOf(dress), ...wear(d, dress), cut: site.cut, power: dress.power * 1.15 * bright, flicker: flicker(d), over: false });
+    shine(content, sign, dress, { strength: bright });
     for (let k = 0; k <= 4; k++) {
       const s = (from + to) / 2 + (k / 4 - 0.5) * wide * 0.94;
       content.bar(KIND.metal, STEEL, frame.at(s, out - 1, top), frame.at(s, out - 1, y + high / 2), 0.11);

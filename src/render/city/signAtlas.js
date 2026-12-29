@@ -27,6 +27,10 @@ const ICONS = {
   moon(ink) { arc(ink, 0, 0, 0.78, 0.3, 1.7); arc(ink, 0.32, 0, 0.66, 0.42, 1.58); },
   cross(ink) { line(ink, [[-0.25, -0.8], [0.25, -0.8], [0.25, -0.25], [0.8, -0.25], [0.8, 0.25], [0.25, 0.25], [0.25, 0.8], [-0.25, 0.8], [-0.25, 0.25], [-0.8, 0.25], [-0.8, -0.25], [-0.25, -0.25]], true); },
   rabbit(ink) { arc(ink, 0, 0.32, 0.5); arc(ink, -0.24, -0.45, 0.16, 0, 2, 0.42); arc(ink, 0.24, -0.45, 0.16, 0, 2, 0.42); arc(ink, -0.18, 0.25, 0.05); arc(ink, 0.18, 0.25, 0.05); line(ink, [[-0.1, 0.45], [0, 0.52], [0.1, 0.45]]); },
+  rays(ink) { arc(ink, 0, 0.5, 0.3, 1, 2); for (let n = 0; n <= 8; n++) { const a = Math.PI * n / 8, c = Math.cos(a), s = -Math.sin(a); line(ink, [[c * 0.42, 0.5 + s * 0.42], [c * 0.9, 0.5 + s * (n % 2 ? 0.95 : 1.3)]]); } line(ink, [[-0.9, 0.62], [0.9, 0.62]]); },
+  waves(ink) { for (const y of [-0.6, -0.2, 0.2, 0.6]) line(ink, Array.from({ length: 33 }, (_, n) => [-0.88 + n * 0.055, y + Math.sin(n * 0.59) * 0.14])); },
+  bars(ink) { [0.35, 0.6, 0.85, 0.6, 0.35].forEach((h, n) => line(ink, [[(n - 2) * 0.38, -h], [(n - 2) * 0.38, h]])); },
+  rings(ink) { for (const r of [0.85, 0.62, 0.38, 0.14]) arc(ink, 0, 0, r); },
 };
 
 function drawIcon(ink, name, x, y, r, w) {
@@ -76,6 +80,7 @@ const DRAW = {
     letters(ink, b.text, x, main * 0.72, main * 0.94, /[a-z]/i.test(b.text) ? latin : font, { most: room });
     if (b.sub) letters(ink, b.sub, w / 2, main * 1.5, main * 0.36, /[a-z]/i.test(b.sub) ? latin : font, { solid: GREEN, tubes: false, most: w - main * 0.6 });
   },
+  drawing(ink, b, w, h) { border(ink, w, h, w * 0.05, w * 0.022, w * 0.1); drawIcon(ink, b.icon, w / 2, h / 2, w * 0.36, w * 0.028); },
   shop(ink, b, w, h, font, { latin }) {
     const wide = lengthOf(b.text) * h * 0.6;
     letters(ink, b.text, w * 0.5, h * 0.4, h * 0.58, font, { most: w * 0.9 });
@@ -112,7 +117,7 @@ const DRAW = {
   },
 };
 
-const HEIGHTS = { shop: 136, plate: 128, way: 150, ban: 192 };
+const HEIGHTS = { shop: 136, plate: 128, way: 150, ban: 192, drawing: 200 };
 
 // Returns {texture, places, find}. A place is {layer, u0, v0, u1, v1, aspect}, v down.
 export function* paintSigns(look) {

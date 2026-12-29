@@ -222,7 +222,11 @@ function roofTop(content, { rng, chance, pick, between }, frame, s0, s1, depth, 
     if (chance(0.5)) { put(KIND.round, 0x9aa0a6, (s0 + s1) / 2, depth / 2, 12, 0.5, 16, 0.5); put(KIND.lamp, 0xff2a1a, (s0 + s1) / 2, depth / 2, 20.2, 0.5, 0.5, 0.5); }
     return;
   }
-  put(KIND.concrete, 0x8c867a, s(), depth * 0.5, 1.4, w, 2.8, 4); // the stair
+  // The stair, with a lamp over its door
+  const hut = s(), [lx, , lz] = frame.at(hut, over - depth * 0.5 + 2.5), glow = pick([0xffd9a0, 0xe4f2ff, 0xd8ffe8]);
+  put(KIND.concrete, 0x8c867a, hut, depth * 0.5, 1.4, w, 2.8, 4);
+  put(KIND.lamp, glow, hut, depth * 0.5 - 2.08, 2.45, 0.42, 0.2, 0.16);
+  if (y < 47) content.lights.push({ x: lx, y: y + 2.2, z: lz, colour: glow, power: 9, yaw: 0, wide: true });
   if (chance(0.8)) {
     const a = s(), b = back();
     put(KIND.enamel, 0x9db0b4, a, b, 1.9, 1.8, 1.7, 1.8);
