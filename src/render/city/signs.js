@@ -9,7 +9,7 @@ import { diceFor } from './dice.js';
 import { takenOverhead } from './overhead.js';
 import { aspectOf } from './signBoards.js';
 import { RAISED } from './streets.js';
-import { createWordings } from './wordings.js';
+import { createWordings, saysOf } from './wordings.js';
 
 const STEEL = 0x3c3e40;
 const APART = 1.1; // metres between two signs along the street
@@ -19,8 +19,8 @@ export const FASCIA = { low: 3.05, height: 0.95 };
 export function* buildSigns(plan, i, j, look, content, sites, halfRoads, insets) {
   const mood = look.districts[plan.block(i, j).district], taken = { '+z': [], '-z': [], '+x': [], '-x': [] };
   const blocked = takenOverhead(plan, i, j, look, content.heightAt);
-  const { boards, shops, drawings } = look.signs, numbered = shape => boards.flatMap(({ shape: s, text }, n) => (s === shape ? [{ n, text }] : []));
-  const wordings = createWordings(plan, i, j, [{ name: 'shop', corners: true, boards: shops.map(({ text }, n) => ({ n, text })) }, { name: 'across', corners: true, boards: numbered('across') }, { name: 'up', boards: numbered('up') }]);
+  const { boards, shops, drawings } = look.signs, numbered = shape => boards.flatMap((b, n) => (b.shape === shape ? [{ n, says: saysOf(b) }] : []));
+  const wordings = createWordings(plan, i, j, [{ name: 'shop', corners: true, boards: shops.map((b, n) => ({ n, says: saysOf(b) })) }, { name: 'across', corners: true, boards: numbered('across') }, { name: 'up', boards: numbered('up') }]);
   const words = (name, site, x, z) => (site.cut ? wordings.corner(name, site.sides) : wordings.along(name, site.side, x, z));
   // A board for a place: {board, aspect}, with a drawing on it if all the words are taken
   const boardFor = ({ pick, chance }, shape, site, [x, , z]) => {
