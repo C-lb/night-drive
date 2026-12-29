@@ -27,6 +27,9 @@
 // Then no two open paths ever meet, a driver on green gives way to nobody, and
 // nothing can deadlock. A car that enters slowly on amber may still be on the
 // junction when the next approach turns green, so followers must look before going.
+// Stopping from 60km/h at 2.5 m/s² takes 55.6m, but amber lasts only 50m at that
+// speed. A driver should therefore read lightState(id, time + 3) and brake for
+// what it says, not wait to see amber.
 
 import { createCache } from './cache.js';
 import { makeRng } from './rng.js';
@@ -39,13 +42,15 @@ const MISFIT = 8;                   // metres (see nearest)
 
 const GREEN = 7, AMBER = 3, SLOT = 12;
 
-// For a car coming up to a light (see lightState)
+// For a car coming up to a light (see requestGreen)
 const NOTICE = 13;      // seconds before arriving that the light starts to change
 const SHORTEST = 3;     // a green that is cut short lasts at least this long
 const SPARE = 2;        // green after the expected arrival
 const LONGEST = 40;     // then the others get a turn, even if the car is still there
 const SERVED = 0.8;     // the share of approaches that turn green
 const KEPT_SERVICES = 64;
+const FURTHEST = 60;    // seconds; an eta beyond this is not a car on its way
+const JITTER = 1;       // seconds a clock may slip back without having restarted
 
 const wrap = (n, m) => ((n % m) + m) % m;
 
@@ -264,63 +269,93 @@ export function createCityNetwork(plan) {
   const openIn = (light, slot) => wrap(slot + light.shift, light.phases);
   const colour = since => (since < GREEN ? 'green' : since < GREEN + AMBER ? 'amber' : 'red');
 
-  // Junctions that have changed their timing for an approaching car. This is the
-  // one thing here that remembers: the car's eta moves about, and a light that
-  // followed it afresh each time could jump back from green.
+  // Junctions that change their timing for an approaching car, one change each.
+  // Only requestGreen writes here. The usual cycle shows until `begins`; the
+  // other approaches' green is cut at `cut`, if they have one; this one's runs
+  // from `start` to the usual end of green in slot `last`; and once that slot is
+  // over the usual cycle shows again. No new favour begins before `free`.
   const services = new Map();
+  let now = -Infinity; // the latest time of any request
 
   // The slot whose usual green outlasts a time.
   const slotGreenUntil = time => Math.ceil((time - GREEN) / SLOT);
+  const isOver = service => now >= (service.last + 1) * SLOT;
 
-  function serve(light, time, eta) {
-    let service = services.get(light.key);
-    if (service && (time < service.asked || time >= service.over)) {
-      services.delete(light.key);
-      service = undefined;
+  function makeRoom() {
+    if (services.size < KEPT_SERVICES) return true;
+    // Those with nothing left to wait for, then any whose change is over. One
+    // that is still to come or still showing is never dropped.
+    for (const [key, service] of services) if (now >= service.free) services.delete(key);
+    for (const [key, service] of services) {
+      if (services.size < KEPT_SERVICES) break;
+      if (isOver(service)) services.delete(key);
     }
-    const group = light.order % light.phases;
-    if (service) {
-      // Still coming: stay green, always to the end of a slot, so that the usual
-      // cycle can carry on from there with its amber and all red complete.
-      if (service.group !== group || time >= service.last * SLOT + GREEN) return;
-      const until = Math.min(time + eta + SPARE, service.start + LONGEST);
-      service.last = Math.max(service.last, slotGreenUntil(until));
-    } else {
-      const slot = Math.floor(time / SLOT), since = time - slot * SLOT;
-      let start, cut = null;
-      if (since >= GREEN) start = (slot + 1) * SLOT;             // take the next slot
-      else if (openIn(light, slot) === group) start = slot * SLOT; // already green
-      else {
-        cut = Math.max(time, slot * SLOT + SHORTEST);
-        start = cut + SLOT - GREEN;
-      }
-      service = { asked: time, group, slot, cut, start };
-      service.last = slotGreenUntil(Math.max(time + eta + SPARE, start + SHORTEST));
-      if (services.size >= KEPT_SERVICES) services.delete(services.keys().next().value);
-      services.set(light.key, service);
-    }
-    // Then one full round of the usual cycle before the next favour.
-    service.over = (service.last + 1 + light.phases) * SLOT;
+    return services.size < KEPT_SERVICES;
   }
 
-  // 'green', 'amber' or 'red'. On its own this is a fixed cycle.
+  // Asks for a light to be green when a car gets there, eta seconds from `time`,
+  // which must be the present. Once is enough, best as the car passes the stop
+  // line before, since short blocks leave little time to change. Asking again is
+  // harmless, and holds the green for a car that is slower than it said.
   //
-  // approach = {lightId, eta} says that a car will reach that light in eta
-  // seconds. Pass it on every call from the moment the car is past the stop line
-  // before, as short blocks leave little time to change. About four lights in
-  // five (the seed picks which) then turn green in time, by way of a proper amber
-  // and all red for the others, and stay green until it stops being passed. The
-  // junction goes on obeying that change until it's back on its cycle, for
-  // callers without approach as well.
-  function lightState(lightId, time, { approach } = {}) {
-    if (approach && approach.eta >= 0 && approach.eta <= NOTICE) {
-      const light = readLight(approach.lightId);
-      if (makeRng(`${plan.seed}/${style.id}/served/${approach.lightId}`)() < SERVED) serve(light, time, approach.eta);
+  // About four lights in five oblige (the seed picks which), by way of a proper
+  // amber and all red for the others. A junction does one favour at a time, then
+  // a full round of its usual cycle; requests that don't fit in are ignored.
+  //
+  // A request more than a second earlier than the last one means the clock has
+  // started again, and everything asked before that is forgotten.
+  function requestGreen(lightId, eta, time) {
+    const light = readLight(lightId), group = light.order % light.phases;
+    if (time < now - JITTER) {
+      services.clear();
+      now = time;
     }
+    now = Math.max(now, time);
+    if (!(eta >= 0 && eta <= FURTHEST)) return;
+    if (makeRng(`${plan.seed}/${style.id}/served/${lightId}`)() >= SERVED) return;
+
+    const arrival = now + eta, begins = Math.max(now, arrival - NOTICE);
+    const old = services.get(light.key);
+    if (old && now >= old.begins && !isOver(old)) {
+      // Stay green, always to the end of a slot, so that the usual cycle can
+      // carry on from there with its amber and all red complete.
+      if (old.group === group && eta <= NOTICE && now < old.last * SLOT + GREEN) {
+        old.last = Math.max(old.last, slotGreenUntil(Math.min(arrival + SPARE, old.start + LONGEST)));
+        old.free = (old.last + 1 + light.phases) * SLOT;
+      }
+      return;
+    }
+    // Nothing of an old one is showing, so it can be replaced: by a better guess
+    // for the same approach, or by whoever needs the light first.
+    let free = -Infinity;
+    if (old) {
+      free = isOver(old) ? old.free : old.earliest;
+      if (begins < free || (!isOver(old) && old.group !== group && begins >= old.begins)) return;
+      services.delete(light.key);
+    }
+    if (!makeRoom()) return;
+
+    const slot = Math.floor(begins / SLOT), since = begins - slot * SLOT;
+    let start, cut = null;
+    if (since >= GREEN) start = (slot + 1) * SLOT;               // take the next slot
+    else if (openIn(light, slot) === group) start = slot * SLOT; // already green
+    else {
+      cut = Math.max(begins, slot * SLOT + SHORTEST);
+      start = cut + SLOT - GREEN;
+    }
+    const last = slotGreenUntil(Math.max(arrival + SPARE, start + SHORTEST));
+    services.set(light.key, {
+      group, begins, cut, start, last, earliest: free, free: (last + 1 + light.phases) * SLOT,
+    });
+  }
+
+  // 'green', 'amber' or 'red' at any time, past or future. Only reads. The answer
+  // for a later time is what will show then, unless another request changes it.
+  function lightState(lightId, time) {
     const light = readLight(lightId), service = services.get(light.key);
     const slot = Math.floor(time / SLOT);
     let open = openIn(light, slot), since = time - slot * SLOT;
-    if (service && time >= service.asked && slot <= service.last) {
+    if (service && time >= service.begins && slot <= service.last) {
       if (time >= service.start) {
         open = service.group;
         since = slot < service.last ? 0 : since;
@@ -332,7 +367,7 @@ export function createCityNetwork(plan) {
   }
 
   return {
-    segment, nearest, lightState,
+    segment, nearest, lightState, requestGreen,
     // A little way along a lane by the kerb, near the origin.
     start: () => ({ id: 'lane/0/0/+z/0', s: 5 }),
     cached: () => segments.size,
