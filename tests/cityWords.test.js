@@ -7,7 +7,10 @@ import { boardsOf } from '../src/render/city/signBoards.js';
 const look = lookOf('hongkong'), boards = boardsOf(look);
 const APART = 125; // metres before the same words may come again on one street, whichever side
 
-// All signs with words, by the street they are seen from: {text, side, along}. A sign on
+// What a sign says that must not be said again nearby: its main line, and a second line in Chinese
+const saysOf = ({ text, sub }) => [text, ...(/\p{Script=Han}/u.test(sub ?? '') ? [sub] : [])];
+
+// All signs with words, by the street they are seen from: {says, side, along}. A sign on
 // a cut corner is seen from both of its streets.
 function alongStreets(plan, from, to) {
   const streets = new Map();
@@ -23,7 +26,7 @@ function alongStreets(plan, from, to) {
       for (const side of sides) {
         const alongZ = side[1] === 'x', key = `${side[1]}${alongZ ? i + (side === '+x') : j + (side === '+z')}`;
         if (!streets.has(key)) streets.set(key, []);
-        streets.get(key).push({ sign: s, text: boards[s.board].text, side, along: alongZ ? here.z + s.z : here.x + s.x });
+        streets.get(key).push({ sign: s, says: saysOf(boards[s.board]), side, along: alongZ ? here.z + s.z : here.x + s.x });
       }
     }
   }
@@ -32,12 +35,12 @@ function alongStreets(plan, from, to) {
 
 describe.each([1, 4, 9, 23, 5, 6])('the words on signs, seed %i', seed => {
   const { streets, missing, corners } = alongStreets(createCityPlan(seed, 'hongkong'), -4, 4);
-  it('do not come again nearby, on hanging signs, shops or corners, on either side', () => {
+  it('do not come again nearby, as a main or a second line, on hanging signs, shops or corners, on either side', () => {
     const faults = [];
     let signs = 0;
     for (const [street, list] of streets) {
       signs += list.length;
-      list.forEach((a, n) => list.slice(n + 1).forEach(b => { if (a.text === b.text && a.sign !== b.sign && Math.abs(a.along - b.along) < APART) faults.push(`${street} ${a.text} ${a.side}${Math.round(a.along)} ${b.side}${Math.round(b.along)}`); }));
+      list.forEach((a, n) => list.slice(n + 1).forEach(b => { if (a.sign !== b.sign && Math.abs(a.along - b.along) < APART && a.says.some(t => b.says.includes(t))) faults.push(`${street} ${a.says} ${a.side}${Math.round(a.along)} ${b.side}${Math.round(b.along)}`); }));
     }
     expect(signs).toBeGreaterThan(3000);
     expect(corners).toBeGreaterThan(200);

@@ -3,8 +3,8 @@
 //
 // Each street has its own order of the boards. One half goes to one side of it, the other
 // half to the other. Along a side they take turns, a stretch of a few metres each, and
-// come round again only after CYCLE metres. Words that both a shop and a hanging sign
-// could have go to one kind of sign on each street.
+// come round again only after CYCLE metres. Where several boards say the same, in their main
+// line or in a second line in Chinese, each street uses one of them.
 //
 // A cut corner is seen from two streets, so its words are chosen first: the junctions take
 // turns in a pattern where none shares any with the next two along either street. The
@@ -25,20 +25,42 @@ function shuffled(list, rng) {
   for (let n = out.length - 1; n > 0; n--) { const k = Math.floor(rng() * (n + 1)); [out[n], out[k]] = [out[k], out[n]]; }
   return out;
 }
+const chinese = /\p{Script=Han}/u;
+export const saysOf = ({ text, sub }) => (sub && chinese.test(sub) ? [text, sub] : [text]);
+
+// Lists of boards that share words, each with those it shares them with
+function alike(decks) {
+  const groups = new Set(), of = new Map(); // words: their group
+  for (const { name, boards } of decks) for (const { n, says } of boards) {
+    const group = { boards: [{ name, n }], words: [...says] };
+    for (const other of new Set(says.map(w => of.get(w)).filter(Boolean))) {
+      group.boards.unshift(...other.boards);
+      group.words.push(...other.words);
+      groups.delete(other);
+    }
+    for (const w of group.words) of.set(w, group);
+    groups.add(group);
+  }
+  return [...groups].map(g => g.boards);
+}
 const wrap = (n, count) => ((n % count) + count) % count;
 
 // The boards of the corners of the whole city: {name: [a board for each turn and corner]}
 function cornerHands(plan, decks) {
   const taken = new Set(), hands = {};
   for (const { name, boards } of decks) {
-    const free = shuffled(boards, diceFor(plan, `words/corners/${name}`).rng).filter(({ text }) => !taken.has(text)).slice(0, TURNS * CORNERS);
-    for (const { text } of free) taken.add(text);
-    hands[name] = free;
+    const free = shuffled(boards, diceFor(plan, `words/corners/${name}`).rng).filter(({ says }) => {
+      if (says.some(w => taken.has(w))) return false;
+      for (const w of says) taken.add(w);
+      return true;
+    });
+    hands[name] = free.slice(0, TURNS * CORNERS);
+    for (const { says } of free.slice(TURNS * CORNERS)) for (const w of says) taken.delete(w);
   }
   return hands;
 }
 
-// decks: [{name, corners, boards: [{n, text}]}], where `corners` says that cut corners have
+// decks: [{name, corners, boards: [{n, says}]}], where `corners` says that cut corners have
 // such signs. Returns
 //   along(name, side, x, z)     for a front on one street
 //   corner(name, [side, side])  for a cut corner between two
@@ -46,18 +68,17 @@ function cornerHands(plan, decks) {
 // everything for that place is already up.
 export function createWordings(plan, i, j, decks) {
   const here = plan.junction(i, j), hands = {}, used = new Set(), streets = { '-x': i, '+x': i + 1, '-z': j, '+z': j + 1 };
-  const corners = cornerHands(plan, decks.filter(d => d.corners));
+  const groups = alike(decks), corners = cornerHands(plan, decks.filter(d => d.corners));
   const atCorner = (name, a, b, right, far) => corners[name][wrap(a + 2 * b, TURNS) * CORNERS + (right ? 1 : 0) + (far ? 2 : 0)];
 
   const handOf = (name, side) => (hands[name + side] ??= (() => {
-    const { rng } = diceFor(plan, `words/${side[1]}/${streets[side]}`), kinds = new Map();
-    for (const deck of decks) for (const { text } of deck.boards) kinds.set(text, [...(kinds.get(text) ?? []), deck.name]);
-    for (const [text, names] of kinds) kinds.set(text, names[Math.floor(rng() * names.length)]);
-    const order = shuffled(decks.find(d => d.name === name).boards.filter(({ text }) => kinds.get(text) === name), diceFor(plan, `words/${name}/${side[1]}/${streets[side]}`).rng), half = order.length >> 1;
+    const { rng } = diceFor(plan, `words/${side[1]}/${streets[side]}`), chosen = new Set();
+    for (const boards of groups) { const one = boards[Math.floor(rng() * boards.length)]; chosen.add(`${one.name}/${one.n}`); }
+    const order = shuffled(decks.find(d => d.name === name).boards.filter(({ n }) => chosen.has(`${name}/${n}`)), diceFor(plan, `words/${name}/${side[1]}/${streets[side]}`).rng), half = order.length >> 1;
     return side[0] === '+' ? order.slice(0, half) : order.slice(half, half * 2);
   })());
 
-  // What the corners near this piece say, by the street they are seen from: [{text, along}]
+  // What the corners near this piece say, by the street they are seen from: [{says, along}]
   const near = {};
   const cornersBy = side => (near[side] ??= (() => {
     const alongZ = side[1] === 'x', street = streets[side], list = [];
@@ -65,7 +86,7 @@ export function createWordings(plan, i, j, decks) {
       const [a, b] = alongZ ? [street, k] : [k, street], centre = plan.junction(a, b)[alongZ ? 'z' : 'x'], half = (alongZ ? plan.streetZ(b) : plan.streetX(a)).halfWidth;
       for (const right of [false, true]) for (const far of [false, true]) for (const name in corners) {
         const board = atCorner(name, a, b, right, far);
-        if (board) list.push({ text: board.text, along: centre + ((alongZ ? far : right) ? 1 : -1) * (half + 5) });
+        if (board) list.push({ says: board.says, along: centre + ((alongZ ? far : right) ? 1 : -1) * (half + 5) });
       }
     }
     return list;
@@ -78,12 +99,12 @@ export function createWordings(plan, i, j, decks) {
       // No further from its own place than keeps it APART from the next time round
       const reach = (CYCLE - APART) / 2 - (SLACK[name] ?? MOVED);
       for (let n = 0; n < hand.length; n++) {
-        const slot = turn + (n % 2 ? (n + 1) / 2 : -n / 2), { n: board, text } = hand[wrap(slot, hand.length)];
+        const slot = turn + (n % 2 ? (n + 1) / 2 : -n / 2), { n: board, says } = hand[wrap(slot, hand.length)];
         const middle = (slot + 0.5) * each;
         if (Math.abs(middle - along) > reach) break;
         if (middle < from || middle >= to) continue; // the piece past the junction takes those
-        if (used.has(side + text) || cornersBy(side).some(c => c.text === text && Math.abs(c.along - along) < APART + SLACK.corner)) continue;
-        used.add(side + text);
+        if (used.has(side + board) || cornersBy(side).some(c => c.says.some(w => says.includes(w)) && Math.abs(c.along - along) < APART + SLACK.corner)) continue;
+        used.add(side + board);
         return board;
       }
       return null;

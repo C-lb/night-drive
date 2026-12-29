@@ -4,7 +4,7 @@ import { shopsOf, STATES } from './shopNames.js';
 import { FRAMES } from './signs.js';
 
 // How many of each a piece can hold; sizes are numbers for each one.
-export const ROOM = { boxes: 6800, walls: 330, shops: 160, signs: 330, corners: 6000 };
+export const ROOM = { boxes: 7600, walls: 330, shops: 160, signs: 330, corners: 6000 };
 const FAR = { factor: 250, least: 22, most: 900 };
 
 // How far off a box can still be seen, by its two longer sides

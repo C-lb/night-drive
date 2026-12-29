@@ -2,6 +2,7 @@
 
 import { Matrix4 } from 'three/webgpu';
 import { Fn, attribute, cameraPosition, mix, modelWorldMatrix, normalize, positionLocal, positionWorld, reflect, saturate, smoothstep, step, uniform, varying, vec3, vec4 } from 'three/tsl';
+import { WHEEL_RADIUS } from '../drive/car.js';
 import { lin } from './shading.js';
 
 const PAINT = 0x6e0a12;
@@ -33,7 +34,13 @@ export function createCarMaterials(shading) {
     }),
     glass: make('glass', ({ edge, lit, seen }) => vec3(0.004, 0.005, 0.006).add(lit.mul(0.008)).add(seen.mul(edge.mul(0.8).add(0.1))), 0.5),
     trim: make('trim', ({ edge, lit, seen }) => vec3(0.045).mul(lit).add(seen.mul(edge.mul(0.25).add(0.025))), 3),
-    tyre: make('tyre', ({ edge, lit, seen }) => vec3(0.17).mul(lit).add(vec3(0.038, 0.029, 0.028)).add(seen.mul(edge.mul(0.15).add(0.01))), 4),
+    // Black rubber, with the shoulders between tread and wall worn a little lighter: that
+    // line shows the shape of the tyre where the road under the car is as dark as it is.
+    tyre: make('tyre', ({ at, edge, lit, seen }) => {
+      const out = at.yz.length().sub(WHEEL_RADIUS - 0.02).abs(), across = at.x.abs().sub(0.078).abs();
+      const shoulder = smoothstep(0.006, 0.02, out.max(across)).oneMinus(), tread = smoothstep(0.5, 0.95, facing.x.abs().oneMinus());
+      return vec3(mix(mix(0.05, 0.13, tread), 0.3, shoulder)).mul(lit).add(seen.mul(edge.mul(0.2).add(0.012)));
+    }, 4),
     rim: make('rim', ({ edge, lit, seen }) => vec3(0.42, 0.43, 0.45).mul(lit).add(seen.mul(edge.mul(0.5).add(0.3)))),
     plates: make('plates', ({ lit }) => lin(0xf0e6b8).mul(lit).mul(0.8).add(0.02)),
     lights: make('lights', ({ lit, seen }) => lin(0xfff4e2).mul(u.head.mul(9)).add(vec3(0.3).mul(lit)).add(seen.mul(0.3))),
