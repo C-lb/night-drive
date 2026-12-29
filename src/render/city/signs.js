@@ -62,8 +62,10 @@ function shine(content, sign, dress, { wide = true, yaw = sign.yaw, strength = 1
 
 // What the edge of a sign is like, and how old it looks, from 0 to 1
 export const FRAMES = ['plain', 'open', 'round', 'bulbs'];
-const wear = ({ rng }, { tubes }) => {
-  const k = rng(), frame = tubes ? (k < 0.42 ? 'plain' : k < 0.72 ? 'open' : k < 0.86 ? 'round' : 'bulbs') : k < 0.55 ? 'plain' : k < 0.85 ? 'round' : 'bulbs';
+// Open ones have no back, so other signs would show between the letters of one that hangs
+// out over the street: only those flat on a wall or a roof are open.
+const wear = ({ rng }, { tubes }, { flat = true } = {}) => {
+  const k = rng(), frame = tubes ? (k < 0.42 ? 'plain' : k < 0.72 ? (flat ? 'open' : k < 0.58 ? 'plain' : 'round') : k < 0.86 ? 'round' : 'bulbs') : k < 0.55 ? 'plain' : k < 0.85 ? 'round' : 'bulbs';
   return { frame, wear: rng() ** 1.7 };
 };
 
@@ -158,7 +160,7 @@ function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked, b
       taken.push(here);
       const dress = colours(d, look, mood.signs.neon);
       const sign = { x, y, z, w, h, d: dress.tubes ? 0.22 : 0.34, yaw: frame.yaw + Math.PI / 2 };
-      content.signs.push({ ...sign, board, ...pickOf(dress), ...wear(d, dress), power: dress.power * bright, flicker: flicker(d), over: overRoad });
+      content.signs.push({ ...sign, board, ...pickOf(dress), ...wear(d, dress, { flat: false }), power: dress.power * bright, flicker: flicker(d), over: overRoad });
       shine(content, sign, dress, { strength: bright });
       hang(content, frame, s, near, far, y, h, site.over);
       break;

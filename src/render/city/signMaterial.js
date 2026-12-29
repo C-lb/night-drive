@@ -30,16 +30,22 @@ export function createSignMaterial(shading, boards) {
     // A few tubes are failing: they stutter, then hold for a while.
     const beat = floor(u.time.mul(14)), spell = hash1(floor(u.time.mul(0.45)).mul(0.013).add(wild));
     const steady = select(wild.greaterThan(0.001).and(spell.greaterThan(0.45)), step(0.4, hash1(beat.mul(0.0137).add(wild))).mul(0.85).add(0.1), 1).mul(power).mul(wear.mul(wear).mul(0.4).oneMinus()).toVar();
-    // On old ones, a stretch of tube here and there is out.
-    const dead = step(hash2(floor(at.div(0.62)).add(about.y)), wear.sub(0.62).mul(0.6)).mul(0.93).oneMinus();
+    // On old ones a whole letter of a tall sign is out, or the frame of a long one. The glow
+    // round it goes softly, so that no edge shows where there is no tube.
+    const old = wear.sub(0.55).max(0), tall = size.y.greaterThan(size.x.mul(1.2)), letterAt = half.y.sub(at.y).div(size.x).sub(0.18).div(0.96).toVar();
+    const works = k => step(hash2(vec2(k, about.y)), old.mul(0.5)).mul(0.94).oneMinus();
+    const own = floor(letterAt), within = letterAt.sub(own), tubeWorks = select(tall, works(own), 1).toVar();
+    const next = own.add(select(within.greaterThan(0.5), 1, -1)), haloWorks = select(tall, mix(works(own), works(next), falling(0, 0.28, min(within, within.oneMinus())).mul(0.5)), 1).toVar();
+    const rim = smoothstep(0.1, 0.26, min(half.x.sub(abs(at.x)), half.y.sub(abs(at.y))).div(least)), noFrame = step(hash2(vec2(about.y, 7)), old.mul(1.1)).mul(select(tall, 0, 1));
+    const frameWorks = mix(1, rim.mul(0.94).add(0.06), noFrame).toVar();
     const rust = smoothstep(0.5, 0.95, noiseAt(vec2(at.x, at.y.mul(0.16)).add(about.x), 0.9).r.mul(0.75).add(falling(0, 0.3, half.sub(abs(at)).x.min(half.sub(abs(at)).y)).mul(0.45))).mul(smoothstep(0.35, 0.8, wear)); // runs down from the edges
 
     const tubes = style.greaterThan(0.5).and(style.lessThan(1.5)), ring = style.greaterThan(1.5);
     const colour = vec3(0).toVar();
     If(tubes, () => {
       const letter = mask.r.mul(0.2), line = mask.b, frame = mask.g, halo = mask.a, core = c => c.add(vec3(smoothstep(0.55, 1, line.max(frame)).mul(0.2)));
-      const glow = core(one).mul(line.add(letter)).add(core(two).mul(frame)).add(mix(two, one, saturate(mask.r.mul(3).add(line).add(0.35))).mul(halo.mul(0.16)));
-      colour.assign(panel.mul(lit).mul(dirt.mul(0.6).add(0.5)).add(glow.mul(steady).mul(dead)));
+      const glow = core(one).mul(line.add(letter)).mul(tubeWorks).add(core(two).mul(frame).mul(frameWorks)).add(mix(two, one, saturate(mask.r.mul(3).add(line).add(0.35))).mul(halo.mul(0.16)).mul(haloWorks.mul(frameWorks)));
+      colour.assign(panel.mul(lit).mul(dirt.mul(0.6).add(0.5)).add(glow.mul(steady)));
     }).Else(() => {
       const even = float(1).sub(abs(inside.y).mul(0.35)).mul(dirt.mul(0.35).add(0.75)), paper = panel.mul(even), done = mix(mix(paper, two, mask.g), one, saturate(mask.r.add(mask.b)));
       // A lamp behind an old box is out at one end, and its paper has gone brown.

@@ -62,3 +62,16 @@ it('keeps the low streets quiet', () => {
   const mean = list => list.reduce((a, b) => a + b, 0) / list.length;
   expect(mean(light.lowrise)).toBeLessThan(mean(light.neon) / 12);
 });
+
+it('leaves signs without a back only where they lie flat on a wall or a roof', () => {
+  const plan = createCityPlan(1, 'hongkong'), open = [];
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    const { signs, bounds: b } = wholePiece(plan, i, j, look);
+    for (const s of signs) if (s.tubes && s.frame === 'open' && !s.cut) {
+      const alongZ = Math.min(s.x - b.x0, b.x1 - s.x) < Math.min(s.z - b.z0, b.z1 - s.z);
+      open.push(Math.abs(alongZ ? Math.sin(s.yaw) : Math.cos(s.yaw))); // 1 if it faces across the street
+    }
+  }
+  expect(open.length).toBeGreaterThan(20);
+  expect(Math.min(...open)).toBeGreaterThan(0.9);
+});
