@@ -48,9 +48,10 @@ export function createShading({ look, light, noise, around, lamp }) {
     const far = dot(to, to), facing = saturate(dot(n, normalize(to).negate()));
     return lin(0xfff3e0).mul(shape.mul(smoothstep(0.2, 1.4, along)).mul(facing).mul(float(1150).div(far.add(40))).mul(falling(25, 75, along)).mul(u.head));
   });
+  // Gone within a few metres behind the bumper: they are small lamps, and there is other light.
   const brakeGlow = Fn(([p, n]) => {
     const to = u.tailAt.sub(p).toVar(), far = dot(to, to), behind = dot(vec2(u.carTo.x, u.carTo.y), to.xz.div(pow(far, 0.5)));
-    return vec3(1, 0.05, 0.02).mul(u.brake.mul(0.75).add(0.25)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.75))).mul(float(4.2).div(far.add(0.9)));
+    return vec3(1, 0.07, 0.02).mul(u.brake.mul(0.75).add(0.25)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.75))).mul(float(3.2).div(far.add(0.9))).mul(exp(far.mul(-0.5)));
   });
 
   // The town's glow in the haze round tall buildings, above the light of the streets
