@@ -39,7 +39,7 @@ export function createCarMaterials(shading) {
     tyre: make('tyre', ({ at, edge, lit, seen }) => {
       const out = at.yz.length().sub(WHEEL_RADIUS - 0.02).abs(), across = at.x.abs().sub(0.078).abs();
       const shoulder = smoothstep(0.006, 0.02, out.max(across)).oneMinus(), tread = smoothstep(0.5, 0.95, facing.x.abs().oneMinus());
-      return vec3(mix(mix(0.032, 0.06, tread), 0.14, shoulder)).mul(lit).add(seen.mul(edge.mul(0.2).add(0.012)));
+      return vec3(mix(mix(0.05, 0.13, tread), 0.3, shoulder)).mul(lit).add(seen.mul(edge.mul(0.2).add(0.012)));
     }, 4),
     rim: make('rim', ({ edge, lit, seen }) => vec3(0.42, 0.43, 0.45).mul(lit).add(seen.mul(edge.mul(0.5).add(0.3)))),
     plates: make('plates', ({ lit }) => lin(0xf0e6b8).mul(lit).mul(0.8).add(0.02)),
