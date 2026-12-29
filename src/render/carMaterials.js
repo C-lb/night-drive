@@ -33,7 +33,7 @@ export function createCarMaterials(shading) {
     rim: make('rim', ({ edge, lit, seen }) => vec3(0.42, 0.43, 0.45).mul(lit).add(seen.mul(edge.mul(0.5).add(0.3)))),
     plates: make('plates', ({ lit }) => lin(0xf0e6b8).mul(lit).mul(0.8).add(0.02)),
     lights: make('lights', ({ lit, seen }) => lin(0xfff4e2).mul(u.head.mul(9)).add(vec3(0.3).mul(lit)).add(seen.mul(0.3))),
-    tail: make('tail', ({ lit, seen }) => vec3(1, 0.004, 0.002).mul(u.brake.mul(1.7).add(0.5)).add(vec3(0.2, 0.01, 0.01).mul(lit)).add(seen.mul(0.1))),
+    tail: make('tail', ({ at, lit, seen }) => vec3(1, 0.002, 0.001).mul(u.brake.mul(0.95).add(0.2)).mul(at.y.mul(260).sin().mul(0.3).add(0.85)).add(vec3(0.2, 0.01, 0.01).mul(lit)).add(seen.mul(0.1))),
     // Left is +X.
     blinkers: make('blinkers', ({ at, lit, seen }) => vec3(1, 0.24, 0.004).mul(mix(blinkRight, blinkLeft, step(0, at.x)).mul(2.6)).add(vec3(0.35, 0.13, 0.03).mul(lit)).add(seen.mul(0.1))),
   };
