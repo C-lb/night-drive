@@ -1,6 +1,6 @@
 // One drive: the car, who is driving it, the other cars, the lights and the clock.
 //
-//   step(dt, input)   input: {throttle, brake, steer, turning?, presses?} from a person, as in input.js
+//   step(dt, input)   input: {throttle, brake, steer, presses?} from a person, as in input.js
 //   onEvent(name)     'fsd', 'hand', 'hit' and 'moved', which is being put somewhere else.
 //                     Its value is true if that was not asked for
 //
@@ -14,6 +14,7 @@ import { createTraffic } from '../drive/traffic.js';
 import { createGuard } from './guard.js';
 import { carBox, isClear, meet } from './hits.js';
 import { createStalk } from './stalk.js';
+import { createTakeover } from './takeover.js';
 
 export const LIGHT_TRAFFIC = 24; // cars
 const NONE = Object.freeze({ throttle: 0, brake: 0, steer: 0 });
@@ -23,6 +24,7 @@ const AGAIN = 0.6;              // seconds without touching anything before the 
 const ROOM = 2;                 // metres to other cars where the car is put back
 const OFF_ROAD = 2.5;           // metres from the middle of the nearest lane, whichever way that goes
 const LOOK = 0.25, SETTLED = 1; // seconds between looks at the road, and in its lane before it is back in it
+const HARD = 0.4;               // brake: while FSD needs more than this, it isn't settled yet
 const START_OF_LANE = 6, END_OF_LANE = 16; // metres to keep from a lane's ends then
 
 // solidsNear(x, z): what stands still there and can be hit, as in hits.js
@@ -30,8 +32,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
   const car = createCar(), { state } = car, old = {}, stalk = createStalk();
   let network, planner, traffic = null, streets = 'empty', time = 0;
   let fsd = true, holding = false, limit = 0, sinceLook = 0, inLane = true, reversing = false;
-  const stale = { brake: false, steer: false }; // held since before FSD was switched on: that doesn't count
-  let seen = { brake: 0, steer: 0 };            // presses so far
+  const takeover = createTakeover();
   let sinceHit = Infinity, controls = NONE, against = null; // against: where and when FSD ran into something
   const guard = createGuard(car, solidsNear), before = new Map(); // before: where the cars close by were
   let settled = 0;                              // seconds in its lane, more or less
@@ -56,7 +57,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     if (!fsd) return;
     const p = seg.points.findLast(q => q.s <= spot.s) ?? seg.points[0];
     settled = inLane && Math.cos(state.heading - p.heading) > 0.99 ? settled + LOOK : 0;
-    if (settled > SETTLED) guard.disarm();
+    if (settled > SETTLED && !guard.braking && controls.brake < HARD) guard.disarm();
     else if (!inLane && !guard.armed && planner.reason === 'Getting back in lane') guard.arm();
   }
 
@@ -101,27 +102,13 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
   const putBack = () => toLane(inLane ? LENGTH : 0, true);
   const offRoad = () => [0, 1, 2, 3].every(n => Math.abs(network.nearest(state.x, state.z, state.heading + n * Math.PI / 2).offset) > OFF_ROAD);
 
-  // Whether a person wants the wheel: they brake or steer, and not only as they already did
-  // when they switched FSD on. Each counts by itself, and a new press always does.
-  function takesOver(input) {
-    const down = { brake: input.brake > 0.01, steer: Math.abs(input.turning ?? input.steer) > 0.01 };
-    let takes = false;
-    for (const name of ['brake', 'steer']) {
-      const pressed = input.presses !== undefined && input.presses[name] !== seen[name];
-      if (!down[name] || pressed) stale[name] = false;
-      if (pressed || (down[name] && !stale[name])) takes = true;
-    }
-    return takes;
-  }
-
-  function setFsd(on, input = NONE) {
+  // input: what is held just now, which doesn't take the wheel back.
+  function setFsd(on, input) {
     if (on === fsd) return;
     fsd = on;
     if (on) {
       holding = reversing = false;
-      stale.brake = input.brake > 0.01;
-      stale.steer = Math.abs(input.turning ?? input.steer) > 0.01;
-      seen = input.presses ?? seen;
+      takeover.begin(input);
       engage();
       if (offRoad() && guard.closeAhead()) toLane(0, true);
     } else {
@@ -174,14 +161,14 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     before.clear();
     for (const c of cars()) if (isNear(c, NEAR + 2)) before.set(c, { x: c.x, z: c.z, heading: c.heading });
     traffic?.update(dt, time, state);
-    if (fsd && takesOver(input)) setFsd(false);
-    seen = input.presses ?? seen;
+    if (!fsd) takeover.follow(input);
+    else if (takeover.wanted(input)) setFsd(false);
     if (fsd) {
       const turning = planner.nextTurn?.distance === 0;
       controls = planner.update(dt, time, state, cars());
       if (!turning && planner.nextTurn?.distance === 0) counts.turns++;
       const braked = guard.braking;
-      controls = guard.check(controls, dt);
+      controls = guard.check(controls, dt, cars());
       if (guard.braking && !braked) counts.guarded++;
       reversing = controls.reverse;
     } else controls = byHand(input);

@@ -87,7 +87,7 @@ async function start() {
     display.show();
     if (next === 'start') {
       startScreen.show({ ...choices, driver: mode === null || session.fsd ? choices.driver : 'hand' });
-      session.setFsd(true); // it drives behind the screen
+      session.setFsd(true, input.read(0)); // it drives behind the screen
     }
     if (next === 'paused') pauseScreen.show();
     mode = next;
@@ -107,7 +107,7 @@ async function start() {
     stage.effects.setPreset(qualityOf(choices.quality));
     stage.scaler.reset();
     session.setStreets(choices.streets);
-    session.setFsd(choices.driver === 'fsd');
+    session.setFsd(choices.driver === 'fsd', input.read(0));
     go('driving');
   }
   function toggleFsd() { session.setFsd(!session.fsd, input.read(0)); }

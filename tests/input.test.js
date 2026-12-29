@@ -26,13 +26,11 @@ describe('driving keys', () => {
     down(d); expect(hold(1).steer).toBe(1); up(d);
     expect(hold(1)).toMatchObject({ throttle: 0, brake: 0, steer: 0 });
   });
-  it('says which way the keys are at once, and counts presses of the brake and the wheel', () => {
+  it('numbers the presses, and tells the newest of the brake and of the wheel', () => {
     down('KeyD'); down('KeyD', { repeat: true }); down('KeyW');
-    expect(input.read(DT)).toMatchObject({ turning: 1, presses: { brake: 0, steer: 1 } });
+    expect(input.read(DT).presses).toEqual({ count: 2, brake: 0, steer: 1 });
     up('KeyD'); down('KeyS'); up('KeyS');
-    const { turning, steer, presses } = input.read(0);
-    expect([turning, presses]).toEqual([0, { brake: 1, steer: 1 }]);
-    expect(steer).toBeGreaterThan(0); // the wheel takes a moment
+    expect(input.read(0).presses).toEqual({ count: 3, brake: 3, steer: 1 });
   });
   it('turns the wheel gradually', () => {
     down('KeyD');

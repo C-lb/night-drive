@@ -105,6 +105,53 @@ describe('FSD with something solid about', () => {
   });
 });
 
+describe('once it brakes for something', () => {
+  it('goes on until it stands or is past, and counts that as one try', () => {
+    const session = createSession({ plan, seed: '1', solidsNear: solids }), rng = makeRng('once'), { state } = session;
+    let stops = 0;
+    for (let k = 0; k < 600 && stops < 25; k++) {
+      const spot = session.network.nearest((rng() - 0.5) * 400, (rng() - 0.5) * 400, Math.floor(rng() * 4) * Math.PI / 2), seg = session.network.segment(spot.id);
+      if (seg.kind !== 'lane') continue;
+      const p = seg.points[Math.floor(seg.points.length * (0.2 + 0.4 * rng()))], place = { x: p.x, z: p.z, heading: p.heading + (rng() < 0.5 ? -1 : 1) * (0.1 + 0.3 * rng()), speed: 10 + 18 * rng() };
+      if (!isClear(place, solids(place.x, place.z))) continue;
+      session.setFsd(false); session.put(place); session.setFsd(true);
+      let from = null, puts = session.counts.puts;
+      for (let t = 0; t < 8 && session.counts.puts === puts; t += DT) {
+        const was = session.reason;
+        session.step(DT);
+        if (session.reason === was || session.counts.puts !== puts) continue;
+        if (session.reason === 'Stopping for something in the way') { from = session.time; stops++; }
+        else if (was === 'Stopping for something in the way') { expect(Math.abs(state.speed) < 0.1 || session.time - from > 0.24, `${k}: ${session.time - from} s, ${state.speed} m/s`).toBe(true); from = null; }
+      }
+    }
+    expect(stops).toBeGreaterThanOrEqual(25);
+  });
+});
+
+describe('FSD on its way back to a lane, with another car about', () => {
+  // Out of the lane, or pointing across it, with a car that keeps its speed whatever happens
+  function meeting(speed, { ahead, left, turn, off = 0.35, out = 0 }) {
+    const session = createSession({ plan, seed: '1', makeTraffic: () => ({ cars: [other], update(dt) { other.x += Math.sin(other.heading) * other.speed * dt; other.z += Math.cos(other.heading) * other.speed * dt; } }) }), { state } = session;
+    const other = { x: 1e4, z: 1e4, heading: 0, speed, steer: 0 };
+    session.setStreets('light');
+    session.setFsd(false);
+    session.put({ x: state.x + Math.cos(state.heading) * out, z: state.z - Math.sin(state.heading) * out, heading: state.heading + off, speed: 14 });
+    const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
+    Object.assign(other, { x: state.x + sin * ahead + cos * left, z: state.z + cos * ahead - sin * left, heading: state.heading + turn });
+    session.setFsd(true);
+    return session;
+  }
+  it.each([
+    ['one that stands across its way', 0, { ahead: 20, left: 0, turn: Math.PI / 2 }],
+    ['one that crosses', 5, { ahead: 22, left: 12, turn: -Math.PI / 2 }],
+    ['one that comes towards it', 5, { ahead: 30, left: -1, turn: Math.PI, off: 0, out: 4 }],
+  ])('doesn’t run into %s', (_, speed, how) => {
+    const session = meeting(speed, how);
+    for (let t = 0; t < 5; t += DT) { session.step(DT); expect(session.counts.fsdHits, `after ${t} s at ${session.state.speed} m/s`).toBe(0); }
+    expect(session.counts.guarded + session.counts.puts).toBeGreaterThan(0);
+  });
+});
+
 describe('another car that drives into this one', () => {
   function rammed(speed) {
     const session = createSession({ plan, seed: '1', makeTraffic: () => ({ cars: [other], update(dt) { other.x += other.speed * dt; } }) }), { state } = session;
