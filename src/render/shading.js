@@ -19,7 +19,7 @@ export const falling = (low, high, v) => smoothstep(low, high, v).oneMinus();
 export const hash1 = Fn(([a]) => fract(sin(a.mul(91.3458)).mul(4745.5453)));
 export const hash2 = Fn(([a]) => fract(sin(dot(a, vec2(12.9898, 78.233))).mul(4375.5453)));
 
-export function createShading({ look, light, noise, around }) {
+export function createShading({ look, light, noise, around, lamp }) {
   const { sky } = look;
   // One buffer for all of them, sent once a render and not for every object
   const shared = (...args) => uniform(...args).setGroup(renderGroup);
@@ -56,7 +56,8 @@ export function createShading({ look, light, noise, around }) {
   // What reaches a surface at p that faces n
   const lightOn = Fn(([p, n]) => {
     const fromSky = mix(lin(sky.ambient.down), lin(sky.ambient.up), n.y.mul(0.5).add(0.5));
-    return lightAt(p.add(n.mul(1.7))).add(fromSky.mul(u.ambient)).add(beam(p, n)).add(brakeGlow(p, n));
+    const from = p.add(n.mul(1.7)).toVar();
+    return lamp.shaded(lightAt(from), p, from, n, u.street).add(fromSky.mul(u.ambient)).add(beam(p, n)).add(brakeGlow(p, n));
   });
 
   // What a shiny surface at p sees along dir: lights near it and further on, and the sky
@@ -84,14 +85,15 @@ export function createShading({ look, light, noise, around }) {
 
   // `shade` returns the surface's light, before the air. Alpha is the height above the
   // road, for the reflection to know how far things are from it.
-  function material(name, { position, shade, side, transparent = false, alpha, air = true, moved, vertex, depthWrite = true, height = positionWorld.y } = {}) {
+  // `share` takes the place of `appear` for things that share one mesh.
+  function material(name, { position, shade, side, transparent = false, alpha, air = true, share = appear, moved, vertex, depthWrite = true, height = positionWorld.y } = {}) {
     const m = new NodeMaterial();
     Object.assign(m, { name, transparent, depthWrite, fog: false, lights: false });
     if (side !== undefined) m.side = side;
     if (position) m.positionNode = position;
     if (vertex) m.vertexNode = vertex;
     m.outputNode = Fn(() => {
-      const colour = shade().toVar(), done = air ? throughAir(colour, positionWorld, appear) : colour;
+      const colour = shade().toVar(), done = air ? throughAir(colour, positionWorld, share) : colour;
       return vec4(clamp(done, 0, 60), alpha ? alpha() : height);
     })();
     if (moved) m.mrtNode = mrt({ velocity: motionOf(moved) });
@@ -104,7 +106,7 @@ export function createShading({ look, light, noise, around }) {
     return now.xy.div(now.w).sub(then.xy.div(then.w)).mul(vec2(0.5, -0.5));
   };
 
-  return { u, look, grain, noiseAt, lightAt, lightOn, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, motion: motionOf(positionWorld) };
+  return { u, look, grain, noiseAt, lightAt, lightOn, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
 }
 
 // Turns [x, y, z] about X by pitch and then about Y by yaw, as in city/content.js

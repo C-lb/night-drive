@@ -9,6 +9,7 @@ import { Group, Matrix4, Mesh } from 'three/webgpu';
 import { AXLE as REACH, WHEEL_RADIUS } from '../drive/car.js';
 import { block, both, box, geometryOf, grid, plane, raised, rectangle, rounded, sheet, slab, turned } from './carShapes.js';
 import { createCarMaterials } from './carMaterials.js';
+import { SHADOW_LAYER } from './lampShadow.js';
 
 const AXLE = { front: REACH, rear: REACH }, TRACK_HALF = 0.755;
 
@@ -171,7 +172,9 @@ function buildParts() {
     return sheet(surface, [[a[0] + s, a[1] + t], [a[0] - s, a[1] - t], [b[0] - s, b[1] - t], [b[0] + s, b[1] + t]], 0.003, 1, n);
   };
   const bar = (surface, w, h, a, b, height, bevel = 0.006, low = 0) => slab(surface, rectangle(w, h, a, b), low, height, bevel);
-  const spoiler = [[1.432, -1.7], [1.452, -1.705], [1.464, -1.66], [1.46, -1.56], [1.44, -1.47], [1.43, -1.475]]; // seen from the side
+  // Seen from the side: a lip that carries the roof on past the back window, and the plates that end it
+  const spoiler = [[1.355, -1.44], [1.392, -1.6], [1.404, -1.675], [1.422, -1.68], [1.436, -1.6], [1.438, -1.4], [1.425, -1.3], [1.36, -1.36]];
+  const plate = [[1.2, -1.5], [1.3, -1.6], [1.404, -1.68], [1.424, -1.685], [1.436, -1.6], [1.43, -1.4], [1.36, -1.4], [1.22, -1.45]];
 
   const paint = [
     shell(), cabin(),
@@ -181,7 +184,7 @@ function buildParts() {
       block([[0.74, 0.92, 0.62], [0.94, 0.935, 0.57], [0.94, 0.935, 0.52], [0.74, 0.92, 0.52],
         [0.76, 0.99, 0.6], [0.92, 1.035, 0.55], [0.92, 1.035, 0.52], [0.76, 1.0, 0.52]]),
     ].flat()),
-    slab(plane([-0.58, 0, 0], [0, 1, 0], [0, 0, 1]), spoiler, 0, 1.16, 0.003),
+    slab(plane([-0.57, 0, 0], [0, 1, 0], [0, 0, 1]), spoiler, 0, 1.14, 0.004), both(slab(plane([0.565, 0, 0], [0, 1, 0], [0, 0, 1]), plate, 0, 0.022, 0.005)),
   ];
 
   const glass = [...WINDOWS.map(pane), both(SIDE_WINDOWS.flatMap(pane))];
@@ -260,12 +263,15 @@ function buildWheel() {
 
 // Takes what createShading() returns.
 export function createCarModel(shading) {
-  const body = buildParts(), wheel = buildWheel(), { materials, set } = createCarMaterials(shading), group = new Group(), meshes = [];
+  const body = buildParts(), wheel = buildWheel(), { materials, set } = createCarMaterials(shading), group = new Group(), meshes = [], casting = shading.caster();
   const part = (name, geometry) => {
     const mesh = new Mesh(geometry, materials[name]);
     mesh.name = name;
     mesh.frustumCulled = false;
     meshes.push(mesh);
+    const shadow = Object.assign(new Mesh(geometry, casting), { name: `${name} shadow`, frustumCulled: false });
+    shadow.layers.set(SHADOW_LAYER);
+    mesh.add(shadow);
     return mesh;
   };
   group.name = 'car';

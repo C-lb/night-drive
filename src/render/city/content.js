@@ -12,6 +12,7 @@
 //   lights  {x, y, z, colour, power, yaw, wide}  what falls on whatever is near; wide: all round
 //   ground  triangles: corners [x, y, z] and marks [kind, u, v]
 //   cars, trees, steam   {x, z, yaw, …}
+//   posts   {x, z, yaw, w, l}  what stands on the pavement, for the dark round its foot
 //   signals {x, y, z, yaw, light, arrow}  the lamps of a traffic light, for signals.js
 
 // How the box shader dresses a box. The numbers are part of the shader (materials.js).
@@ -24,7 +25,7 @@ export const MARK = { asphalt: 0, white: 1, yellow: 2, pavement: 3, kerb: 4, hat
 
 export function createContent() {
   const content = {
-    boxes: [], walls: [], shops: [], signs: [], lights: [], cars: [], trees: [], steam: [], signals: [],
+    boxes: [], walls: [], shops: [], signs: [], lights: [], cars: [], trees: [], steam: [], signals: [], posts: [],
     ground: { corners: [], marks: [] },
   };
   return Object.assign(content, {

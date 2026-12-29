@@ -11,6 +11,10 @@ export function createCarMaterials(shading) {
   const before = uniform(new Matrix4()).onObjectUpdate(({ object }) => object.userData.before ?? object.matrixWorld);
   const moved = before.mul(vec4(positionLocal, 1)).xyz, facing = attribute('normal', 'vec3');
 
+  // A little light from the sky and from behind the eye, or the car would be a black shape
+  // wherever the street is dark.
+  const least = n => vec3(0.05, 0.056, 0.075).mul(n.y.mul(0.45).add(0.55));
+
   const make = (name, look, blur = 1.5) => shading.material(`car ${name}`, {
     moved,
     shade: Fn(() => {
@@ -18,7 +22,7 @@ export function createCarMaterials(shading) {
       const edge = saturate(view.dot(n).negate()).oneMinus().pow(5), along = reflect(view, n);
       // Close to the road the car sees mostly the dark under it.
       const low = smoothstep(0.1, 0.75, at.y).mul(0.75).add(0.25);
-      return look({ p, n, at, edge, lit: lightOn(p, n).mul(low).toVar(), seen: seenByCar(p, along, blur).toVar() });
+      return look({ p, n, at, edge, lit: lightOn(p, n).add(least(n)).mul(low).toVar(), seen: seenByCar(p, along, blur).toVar() });
     }),
   });
 

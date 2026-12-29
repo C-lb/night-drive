@@ -25,9 +25,16 @@ export const hongkong = {
     slow: 0.25,
     medianFence: true,
     railings: 0.55,                  // share of kerb sides with a fence near the junction
-    lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffc98a, power: 30 },
+    lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffc98a, power: 78, junction: { reach: 5, share: 0.9 } },
     parked: { share: 0.5, kinds: { taxi: 3, saloon: 4, van: 3, minibus: 1, hatch: 3 } },
     steam: 0.35,
+  },
+
+  // Any colour in `paints`, except for the kinds that all look alike
+  vehicles: {
+    paints: [0xe8e8e4, 0xb8bcc0, 0x25282c, 0x54585c, 0x7a1c1a, 0x1c3050, 0x8a8f94, 0xf2f2ee, 0x30463c],
+    taxi: { paint: 0xb0121a, roof: [0xd9d6cc] },
+    minibus: { paint: 0xe8dca8, roof: [0x0f7446, 0x0f7446, 0xb01c1c] },
   },
 
   // Building types. `faces` are layers from facades.js.

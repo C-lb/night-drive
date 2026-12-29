@@ -8,7 +8,7 @@
 
 export const CELL = 4, CELL_UP = 3.5, ACROSS = 384, UP = 14, PERIOD = CELL * ACROSS;
 const ONE = 4096; // a light level of 1
-const SOFT = 2.2; // square metres: keeps a light from being endless close up
+export const SOFT = 2.2; // square metres: keeps a light from being endless close up
 const FAINTEST = 0.022;
 
 const channel = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };

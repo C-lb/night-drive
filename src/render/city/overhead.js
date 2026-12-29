@@ -85,12 +85,14 @@ function railway(plan, i, j, look, content, road, { rng }) {
     box(KIND.concrete, PALE, 0, deck - 0.45, z, foot * 2 + 1.2, 0.9, 1.3);
     for (const side of [-1, 1]) {
       box(KIND.concrete, PALE, side * foot, RAISED + (deck - 0.9) / 2, z, 0.95, deck - 0.9, 1.15);
+      content.posts.push({ x: side * foot, z, w: 0.95, l: 1.15 });
       box(KIND.plain, 0xc9a21c, side * foot, RAISED + 0.75, z, 0.97, 0.12, 1.17);
     }
     // A line of coloured light under each beam, and the same colour washing over the deck
     const colour = wash[k % wash.length];
     box(KIND.edge, colour, 0, deck - 0.93, z, foot * 2 - 1.4, 0.06, 0.09);
-    content.lights.push({ x: 0, y: deck - 1.8, z, colour, power: 17, yaw: 0, wide: true });
+    // from all along the tube, so that both sides of the road get it
+    for (const side of [-1, 0, 1]) content.lights.push({ x: side * foot * 0.66, y: deck - 1.8, z, colour, power: 7, yaw: 0, wide: true });
     if (k < n) {
       const m = z + (road.to - road.from) / n / 2;
       for (const side of [-1, 1]) {
@@ -98,6 +100,11 @@ function railway(plan, i, j, look, content, road, { rng }) {
         content.lights.push({ x: side * width * 0.4, y: deck - 0.6, z: m, colour: 0xe2f0ff, power: 5, yaw: 0, wide: true });
       }
     }
+  }
+  // Lamps under the deck where it crosses a junction
+  for (const z of [0, road.from * 0.55, length - (length - road.to) * 0.55]) for (const side of [-1, 1]) {
+    box(KIND.tube, 0xeaf6ff, side * width * 0.42, deck + 0.68, z, 0.14, 0.08, 2.4);
+    content.lights.push({ x: side * width * 0.4, y: deck - 0.6, z, colour: 0xe2f0ff, power: 8, yaw: 0, wide: true });
   }
   for (const [is, z] of [[start, 0], [end, length]]) if (is) station(content, look, width, deck, z + (z ? -1 : 1) * 14, rng);
 }
@@ -132,6 +139,7 @@ function footbridge(content, road, along, { deck, width }, look, { rng, pick }) 
     for (let c = -out; c <= out; c += out / 4) box(KIND.metal, 0x6c7472, side * width / 2, c, deck + 2.1, 0.1, 2.9, 0.1);
     // Legs and stairs on both pavements
     box(KIND.concrete, PALE, 0, side * (out - 1.2), (deck + RAISED) / 2, 0.7, deck, 0.8);
+    { const [x, z] = place(along, side * (out - 1.2)); content.posts.push({ x, z, yaw: turn, w: 0.8, l: 0.7 }); }
     const run = 7.5;
     const [x0, z0] = place(along + side * (width / 2 + run), side * (out - 0.5)), [x1, z1] = place(along + side * width / 2, side * (out - 0.5));
     content.bar(KIND.concrete, tint, [x0, RAISED + 0.1, z0], [x1, deck + 0.3, z1], 0.35, 1.5);

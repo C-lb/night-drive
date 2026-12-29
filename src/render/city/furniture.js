@@ -21,6 +21,7 @@ export function* buildFurniture(plan, i, j, look, content, sites, bounds) {
     yield;
   }
   const radius = plan.junction(i, j).cornerRadius;
+  junctionLamps(content, plan, i, j, look);
   for (const [name, frame] of Object.entries(sidesOf(bounds))) {
     // Railings run back from each corner's crossing, just behind the kerb.
     for (const end of [0, 1]) if (d.chance(look.streets.railings)) {
@@ -35,6 +36,25 @@ export function* buildFurniture(plan, i, j, look, content, sites, bounds) {
   streetName(d, content, bounds, look, radius);
 }
 
+// One on the corner of each block, reaching out over the junction it stands at
+function junctionLamps(content, plan, i, j, look) {
+  const { height, colour, power, junction: { reach, share } } = look.streets.lamps, { cornerRadius: r } = plan.junction(i, j), wide = plan.streetX(i).halfWidth, deep = plan.streetZ(j).halfWidth, back = r - (r - 0.75) * Math.SQRT1_2;
+  for (const [sx, sz] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+    const x = sx * (wide + back), z = sz * (deep + back), hx = x - sx * reach * Math.SQRT1_2, hz = z - sz * reach * Math.SQRT1_2, up = height + 0.9, yaw = Math.atan2(hx - x, hz - z);
+    pole(content, x, z, up);
+    content.bar(KIND.round, POLE, [x, RAISED + up - 0.1, z], [hx, RAISED + up + 0.25, hz], 0.1);
+    content.box(KIND.metal, 0x5b5f60, hx, RAISED + up + 0.29, hz, 0.38, 0.12, 0.95, yaw);
+    content.box(KIND.lamp, colour, hx, RAISED + up + 0.21, hz, 0.3, 0.05, 0.8, yaw);
+    content.lights.push({ x: hx, y: up - 0.6, z: hz, colour, power: power * share, yaw: 0, wide: true, lamp: true });
+  }
+}
+
+function pole(content, x, z, height) {
+  content.box(KIND.round, POLE, x, RAISED + height / 2, z, 0.15, height, 0.15);
+  content.box(KIND.round, POLE, x, RAISED + 0.5, z, 0.24, 1, 0.24);
+  content.posts.push({ x, z, w: 0.24 });
+}
+
 function lamps({ rng }, content, road, look) {
   const { spacing, height, reach, colour, power } = look.streets.lamps, { street, place } = road, count = Math.max(2, Math.round((road.to - road.from) / spacing));
   const both = street.lanes > 1;
@@ -42,8 +62,7 @@ function lamps({ rng }, content, road, look) {
     const along = road.from + (n + 0.5) * (road.to - road.from) / count + (rng() - 0.5) * 2;
     for (const side of both ? [-1, 1] : [n % 2 ? 1 : -1]) {
       const at = across => place(along, side * across), foot = at(street.halfWidth + 0.55), head = at(street.halfWidth + 0.55 - reach);
-      content.box(KIND.round, POLE, foot[0], RAISED + height / 2, foot[1], 0.15, height, 0.15);
-      content.box(KIND.round, POLE, foot[0], RAISED + 0.5, foot[1], 0.24, 1, 0.24);
+      pole(content, foot[0], foot[1], height);
       content.bar(KIND.round, POLE, [foot[0], RAISED + height - 0.1, foot[1]], [head[0], RAISED + height + 0.25, head[1]], 0.09);
       const yaw = Math.atan2(head[0] - foot[0], head[1] - foot[1]);
       content.box(KIND.metal, 0x5b5f60, head[0], RAISED + height + 0.29, head[1], 0.34, 0.12, 0.85, yaw);
@@ -60,6 +79,7 @@ function trafficLight(content, plan, road, way) {
   const post = (along, across, tall) => {
     const [x, z] = place(along, across);
     content.box(KIND.round, POLE, x, RAISED + tall / 2, z, 0.12, tall, 0.12);
+    content.posts.push({ x, z, w: 0.14 });
     return [x, z];
   };
   const head = (x, y, z, big = 1) => {
@@ -136,13 +156,16 @@ function smallThings({ rng, chance, pick }, content, frame, name, mood, radius) 
     if (what < 0.22) { // a bin
       content.box(KIND.enamel, 0xc8581c, x, RAISED + 0.5, z, 0.5, 0.95, 0.42, yaw);
       content.box(KIND.metal, 0x55585a, x, RAISED + 1, z, 0.54, 0.06, 0.46, yaw);
+      content.posts.push({ x, z, yaw, w: 0.5, l: 0.42 });
     } else if (what < 0.36) { // a hydrant
       content.box(KIND.round, 0xb3261c, x, RAISED + 0.4, z, 0.24, 0.8, 0.24);
       content.box(KIND.round, 0xb3261c, x, RAISED + 0.62, z, 0.5, 0.15, 0.15, yaw);
+      content.posts.push({ x, z, w: 0.24 });
     } else if (what < 0.5) { // a cabinet
       content.box(KIND.enamel, 0x5c6a60, x, RAISED + 0.6, z, 0.9, 1.2, 0.4, yaw);
+      content.posts.push({ x, z, yaw, w: 0.9, l: 0.4 });
     } else if (what < 0.62) { // bollards
-      for (const a of [-0.8, 0, 0.8]) { const [p, , q] = frame.at(s + a, -0.45); content.box(KIND.round, 0x33373a, p, RAISED + 0.42, q, 0.13, 0.84, 0.13); }
+      for (const a of [-0.8, 0, 0.8]) { const [p, , q] = frame.at(s + a, -0.45); content.box(KIND.round, 0x33373a, p, RAISED + 0.42, q, 0.13, 0.84, 0.13); content.posts.push({ x: p, z: q, w: 0.13 }); }
     } else if (what < 0.7 && mood.trees > 0.2) {
       content.box(KIND.concrete, 0x9a948a, x, RAISED + 0.28, z, 1.6, 0.55, 0.6, yaw);
       content.box(KIND.leaves, pick([0x3d5a34, 0x4d6b3a]), x, RAISED + 0.8, z, 1.5, 0.6, 0.55, yaw);

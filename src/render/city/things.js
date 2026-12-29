@@ -2,7 +2,7 @@
 // traffic lights, trees, and steam from the drains.
 
 import { DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry } from 'three/webgpu';
-import { Fn, attribute, cameraPosition, float, fract, mix, normalize, positionWorld, select, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
+import { Fn, abs, attribute, cameraPosition, float, fract, mix, normalize, positionWorld, select, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
 import { makeRng } from '../../drive/rng.js';
 import { falling, flat, lin, turn } from '../shading.js';
 
@@ -19,7 +19,8 @@ function pool(name, base, material, room) {
   const mesh = new Mesh(geometry, material);
   Object.assign(mesh, { name, frustumCulled: false });
   return {
-    mesh, lists, room,
+    mesh, lists, room, geometry,
+    dispose() { geometry.dispose(); material.dispose(); },
     // items: [[a, b]], four numbers each
     set(items) {
       const count = Math.min(room, items.length);
@@ -30,6 +31,7 @@ function pool(name, base, material, room) {
   };
 }
 
+// In all of these b.w is how far the thing has come out of the haze.
 // a: place and yaw. b: size, which lamp (0 red, 1 amber, 2 green), whether it is on
 export function createSignals(shading, room = 1500) {
   const { lightOn } = shading;
@@ -39,7 +41,7 @@ export function createSignals(shading, room = 1500) {
     const dots = falling(0.2, 0.5, fract(at.mul(4.5)).sub(0.5).length()).mul(0.5).add(0.6);
     return select(r.greaterThan(1), vec3(0.008).mul(lightOn(p, n)), colour.mul(on.mul(6).mul(dots).add(0.012)));
   });
-  return pool('traffic lights', new PlaneGeometry(1, 1), shading.material('traffic lights', { position: turn(vec3(local.xy.mul(b.x), 0), a.w, float(0)).add(a.xyz), shade }), room);
+  return pool('traffic lights', new PlaneGeometry(1, 1), shading.material('traffic lights', { position: turn(vec3(local.xy.mul(b.x), 0), a.w, float(0)).add(a.xyz), shade, share: flat(b.w) }), room);
 }
 
 function treeShape() {
@@ -78,7 +80,9 @@ export function createTrees(shading, room = 260) {
     const green = mix(lin(0x1c3016), lin(0x4c6a2c), leaf.mul(flat(b.y).mul(0.4).add(0.6)));
     return select(leaf.lessThan(0.1), lin(0x4a3a2c).mul(lightOn(p, n)), green.mul(lightOn(p, n).mul(0.7).add(under.mul(0.5))));
   });
-  return pool('trees', treeShape(), shading.material('trees', { position: turn(local.mul(b.x), a.w, float(0)).add(a.xyz), shade, side: DoubleSide }), room);
+  const place = turn(local.mul(b.x), a.w, float(0)).add(a.xyz), p = pool('trees', treeShape(), shading.material('trees', { position: place, shade, side: DoubleSide, share: flat(b.w) }), room), casting = shading.caster(place);
+  casting.side = DoubleSide;
+  return { ...p, caster: Object.assign(new Mesh(p.geometry, casting), { name: 'trees shadow', frustumCulled: false }), dispose() { p.dispose(); casting.dispose(); } };
 }
 
 // a: place and seed. Soft puffs that rise, spread and drift off, lit by what is near.
@@ -91,10 +95,22 @@ export function createSteam(shading, room = 60 * PUFFS) {
   const shade = Fn(() => lightAt(positionWorld).mul(0.4).add(vec3(0.004)));
   const alpha = () => {
     const wisp = noiseAt(at.mul(0.6).add(vec2(seed.mul(9), old.mul(-1.5))), 3).r, near = smoothstep(2, 7, positionWorld.sub(cameraPosition).length());
-    return falling(0.1, 1, at.length()).mul(smoothstep(0.25, 0.8, wisp)).mul(smoothstep(0, 0.15, old)).mul(falling(0.3, 1, old)).mul(0.3).mul(near);
+    return falling(0.1, 1, at.length()).mul(smoothstep(0.25, 0.8, wisp)).mul(smoothstep(0, 0.15, old)).mul(falling(0.3, 1, old)).mul(0.3).mul(near).mul(varying(b.w));
   };
   const p = pool('steam', new PlaneGeometry(1, 1), shading.material('steam', { position: turn(vec3(local.xy.mul(size), 0), yaw, float(0)).add(middle), shade, alpha, transparent: true, depthWrite: false }), room);
   p.mesh.renderOrder = 20;
-  return { ...p, set: spots => p.set(spots.flatMap(({ x, z, seed: s }) => Array.from({ length: PUFFS }, (_, n) => [[x, 0, z, fract01(s + n * 0.37)], [n / PUFFS + s, 0, 0, 0]]))) };
+  return { ...p, set: spots => p.set(spots.flatMap(({ x, y = 0, z, seed: s, share }) => Array.from({ length: PUFFS }, (_, n) => [[x, y, z, fract01(s + n * 0.37)], [n / PUFFS + s, 0, 0, share]]))) };
 }
 const fract01 = v => v - Math.floor(v);
+
+// The soft dark where cars and posts stand. a: middle and yaw. b: width, length, how dark, share
+const SOFT = 0.34;
+export function createContacts(shading, room = 900) {
+  const size = varying(b.xy), at = varying(local.xz.mul(b.xy.add(SOFT * 2)));
+  const alpha = () => { const out = abs(at).sub(size.mul(0.5)); return falling(-0.2, SOFT, out.max(0).length().add(out.x.max(out.y).min(0))).mul(varying(b.z.mul(b.w))); }; // from the distance to its edge
+  const material = shading.material('contacts', { position: turn(vec3(local.x.mul(b.x.add(SOFT * 2)), 0, local.z.mul(b.y.add(SOFT * 2))), a.w, float(0)).add(a.xyz), shade: Fn(() => vec3(0)), air: false, transparent: true, depthWrite: false, alpha });
+  Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const p = pool('contacts', new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, room);
+  p.mesh.renderOrder = 3;
+  return p;
+}

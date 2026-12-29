@@ -12,6 +12,7 @@ import { createAround } from './render/around.js';
 import { createCamera } from './render/camera.js';
 import { createCarModel } from './render/carModel.js';
 import { createCity, paintCity } from './render/city/city.js';
+import { createLampShadow, SHADOW_LAYER } from './render/lampShadow.js';
 import { createLightTexture } from './render/city/lightTexture.js';
 import { lookOf } from './render/city/looks/index.js';
 import { createEffects, createResolutionScaler } from './render/effects.js';
@@ -72,8 +73,8 @@ async function start() {
   const fixed = Number(params.get('scale')) || null;
 
   const pictures = await finish(paintCity(look), share => say(`Painting signs and shop fronts, ${percent(share)}`));
-  const scene = new Scene(), view = createCamera(), mirror = createMirror(), around = createAround(), light = createLightTexture(renderer);
-  const shading = createShading({ look, light: light.texture, noise: createNoiseTexture(), around });
+  const scene = new Scene(), view = createCamera(), mirror = createMirror(), around = createAround(), lamp = createLampShadow(), light = createLightTexture(renderer);
+  const shading = createShading({ look, light: light.texture, noise: createNoiseTexture(), around, lamp });
   const city = createCity({ renderer, plan, network, look, shading, light, pictures, mirror: mirror.texture });
   const model = createCarModel(shading), post = createPost(renderer, scene, view.camera, shading, mirror);
   scene.add(createSky(shading), city.group, model.group);
@@ -108,7 +109,7 @@ async function start() {
   const fill = () => finish(city.fill(eyeOf()), share => say(`Building streets, ${percent(share)}`));
 
   const above = new Vector3();
-  let fresh = true, last = null, busy = false, size = '';
+  let count = 0, fresh = true, last = null, busy = false, size = '';
   function fit() {
     const { maxPixelRatio } = effects.settings, ratio = Math.min(devicePixelRatio, maxPixelRatio), now = [innerWidth, innerHeight, ratio].join();
     if (now === size || !innerWidth || !innerHeight) return;
@@ -128,7 +129,7 @@ async function start() {
     if (flying) flight.step(Math.min(dt, 0.1) * timeScale);
     const scale = fixed ?? scaler.sample(dt * 1000, now), eye = eyeOf();
     const shift = city.update(eye, Math.min(dt, 0.1), time, BUDGET);
-    if (shift) { post.shift(shift); model.shift(shift); around.shift(shift); }
+    if (shift) { post.shift(shift); model.shift(shift); around.shift(shift); lamp.shift(shift); }
     const { origin } = city, sin = Math.sin(pose.heading), cos = Math.cos(pose.heading), { u } = shading;
     model.group.visible = !flying;
     model.sync(pose, origin, time);
@@ -151,6 +152,8 @@ async function start() {
       for (const o of hidden) o.visible = true;
       fresh = false;
     }
+    const spotlit = flying ? eye : pose, shadows = lamp.aim(city.streetLamps, { x: spotlit.x - origin.x, z: spotlit.z - origin.z, sin: Math.sin(spotlit.heading), cos: Math.cos(spotlit.heading) }, Math.min(dt, 0.1) * (timeScale || 1), count++);
+    if (shadows) { city.trimShadows(lamp.lamp); lamp.render(renderer, scene); }
     post.render(effects.settings, scale, { trim: share => city.trim(view.camera.position, share) });
     model.settle();
     frames.last = dt * 1000;
@@ -166,13 +169,14 @@ async function start() {
     await fill();
     view.snap();
     post.cut();
+    lamp.cut();
     fresh = true;
     last = null;
     busy = false;
   }
 
   window.__drive = {
-    state, renderer, effects, plan, network, city, view, post, shading, scaler, frames, flight,
+    state, renderer, effects, plan, network, city, view, post, shading, scaler, frames, flight, lamp,
     get time() { return time; },
     get timeScale() { return timeScale; },
     set timeScale(value) { timeScale = Math.max(0, Number(value) || 0); },
