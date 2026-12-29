@@ -36,7 +36,7 @@ const BYTES = ['dress', 'tint', 'first', 'second', 'third'];
 // Everything that takes time to paint, a step at a time. Yields a share from 0 to 1.
 export function* paintCity(look) {
   const done = {};
-  const jobs = [['facades', paintFacades()], ['interiors', paintInteriors()], ['boards', paintSigns(look)]];
+  const jobs = [['facades', paintFacades(look)], ['interiors', paintInteriors(look)], ['boards', paintSigns(look)]];
   for (const [n, [name, job]] of jobs.entries()) {
     for (;;) {
       const step = job.next();
@@ -114,7 +114,7 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
     const content = yield* buildPiece(plan, i, j, look, heightAt);
     yield;
     const slot = free[free.length - 1]; // only one piece is built at a time
-    const count = yield* pack(content, slot.packed, pictures.boards.find);
+    const count = yield* pack(content, slot.packed, pictures.boards.find, look);
     if (count.lost) console.warn(`Piece ${i}, ${j} has ${count.lost} things too many.`);
     const { corners } = content.ground;
     let low = 0, high = 10;

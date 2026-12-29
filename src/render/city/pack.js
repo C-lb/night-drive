@@ -1,11 +1,10 @@
 // Turns a piece's lists (content.js) into numbers for the graphics card. No three here.
 
-import { FACES } from './faceNames.js';
-import { SHOPS, STATES } from './shopNames.js';
+import { shopsOf, STATES } from './shopNames.js';
 import { FRAMES } from './signs.js';
 
 // How many of each a piece can hold; sizes are numbers for each one.
-export const ROOM = { boxes: 6800, walls: 330, shops: 160, signs: 330, corners: 3600 };
+export const ROOM = { boxes: 6800, walls: 330, shops: 160, signs: 330, corners: 6000 };
 const FAR = { factor: 250, least: 22, most: 900 };
 
 // How far off a box can still be seen, by its two longer sides
@@ -34,7 +33,8 @@ export function createPacked() {
 // Fills `to` from a piece. `find` gives a board's place in the atlas. Returns how many
 // of each there are; `steps` says how many boxes are left to draw beyond each of STEPS,
 // with the ones seen furthest first. `lost` counts what there was no room for.
-export function* pack(content, to, find) {
+export function* pack(content, to, find, look) {
+  const { faces } = look, shops = shopsOf(look);
   const count = {}, take = name => { const list = content[name]; count[name] = Math.min(list.length, ROOM[name]); return list; };
 
   const boxes = content.boxes.map(box => ({ box, range: rangeOf(box) })).sort((p, q) => q.range - p.range);
@@ -58,12 +58,12 @@ export function* pack(content, to, find) {
   take('walls').slice(0, count.walls).forEach((w, n) => {
     to.walls.a.set([w.x, w.y, w.z, w.yaw], n * 4);
     to.walls.b.set([w.w, w.h, w.bays, w.floors], n * 4);
-    to.walls.c.set([FACES.indexOf(w.face), w.seed, w.lit, w.grime], n * 4);
+    to.walls.c.set([faces.indexOf(w.face), w.seed, w.lit, w.grime], n * 4);
     colour(to.walls.tint, n, w.tint, 255);
   });
   take('shops').slice(0, count.shops).forEach((s, n) => {
     to.shops.a.set([s.x, s.y, s.z, s.yaw], n * 4);
-    to.shops.b.set([s.w, s.h, SHOPS.indexOf(s.kind), STATES.indexOf(s.state)], n * 4);
+    to.shops.b.set([s.w, s.h, shops.indexOf(s.kind), STATES.indexOf(s.state)], n * 4);
     to.shops.c.set([s.seed, 0, 0, 0], n * 4);
     colour(to.shops.tint, n, s.tint, 255);
   });

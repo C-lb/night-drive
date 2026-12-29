@@ -8,6 +8,7 @@ import { CARS } from '../src/render/city/furniture.js';
 import { lookOf } from '../src/render/city/looks/index.js';
 import { hasRailway } from '../src/render/city/overhead.js';
 import { arrowFor, streetsOf } from '../src/render/city/streets.js';
+import { shopsOf } from '../src/render/city/shopNames.js';
 
 const look = lookOf('hongkong');
 const HEADROOM = 5.4; // metres kept free over every lane
@@ -207,5 +208,17 @@ describe('the city as a whole', () => {
     }
     for (const { means } of shops) expect(means).toBeTruthy();
     for (const [, , means] of [...streets, ...directions, station]) expect(means).toBeTruthy();
+  });
+});
+
+describe('pictures of fronts and shops', () => {
+  it('are there for all that the look builds', () => {
+    const plan = createCityPlan(1, 'hongkong'), look = lookOf('hongkong'), shops = shopsOf(look);
+    expect(shops.length).toBeLessThanOrEqual(16);
+    for (const [i, j] of [[0, 0], [2, -3], [-4, 2], [-5, -6]]) {
+      const { walls, shops: fronts } = wholePiece(plan, i, j, look);
+      for (const w of walls) expect(look.faces).toContain(w.face);
+      for (const s of fronts) if (s.state === 'open') expect(shops).toContain(s.kind);
+    }
   });
 });

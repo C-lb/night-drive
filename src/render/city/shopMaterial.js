@@ -7,7 +7,7 @@ import { falling, flat, hash1, hash2, lin, toLinear } from '../shading.js';
 const HIGH = 3, SILL = 0.28, DEEP = 4.2, SHOW = 0.85; // metres
 
 export function createShopMaterial(shading, interiors) {
-  const { noiseAt, lightOn, seenAlong } = shading;
+  const { look, noiseAt, lightOn, seenAlong } = shading;
   const a = attribute('a', 'vec4'), b = attribute('b', 'vec4'), c = attribute('c', 'vec4'), tint = flat(toLinear(attribute('tint', 'vec4').xyz));
   const yaw = a.w, right = vec3(yaw.cos(), 0, yaw.sin().negate()), local = attribute('position', 'vec3');
   const position = a.xyz.add(right.mul(local.x.mul(b.x))).add(vec3(0, local.y.mul(b.y), 0));
@@ -42,7 +42,7 @@ export function createShopMaterial(shading, interiors) {
       room.assign(mix(room, front.rgb.mul(1.1), front.a.mul(inShow)));
       const inner = room.mul(warm).mul(1.35).add(tube.mul(4.5));
       // Glass with thin frames, but food shops stand open to the street.
-      const openAir = step(kind, 5.5).mul(step(0.4, hash1(seed.mul(7.7)))), pane = wide.div(max(floor(wide.div(1.25).add(0.5)), 1));
+      const openAir = step(kind, look.interiors.openAir.length - 0.5).mul(step(0.4, hash1(seed.mul(7.7)))), pane = wide.div(max(floor(wide.div(1.25).add(0.5)), 1));
       const frame = max(step(abs(fract(spot.x.div(pane).add(0.5)).sub(0.5)).mul(pane), 0.03), max(step(abs(spot.y.sub(2.35)), 0.03), step(spot.y, SILL))).mul(openAir.oneMinus());
       const bounce = seenAlong(p, reflect(view, n)), edge = pow(into.min(1).oneMinus(), 5).mul(0.8).add(0.05).mul(openAir.oneMinus());
       colour.assign(mix(inner.mul(edge.oneMinus()).add(bounce.mul(edge)), mix(vec3(0.05), tint.mul(0.4), step(0.5, hash1(seed))).mul(lit), frame));

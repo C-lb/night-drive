@@ -26,7 +26,7 @@ export const MARK = { asphalt: 0, white: 1, yellow: 2, pavement: 3, kerb: 4, hat
 
 // The ground of a flat city
 export const LEVEL = () => 0;
-const LONGEST = 5;    // metres a triangle of sloping ground may be, so that it follows the hill
+const OFF = 0.02;     // metres that a triangle of the ground may miss the hill by; it is cut in two while it does
 const TOUCHING = 0.3; // metres above the road, under which a thing stands on the ground
 const LISTS = ['boxes', 'walls', 'shops', 'signs', 'lights', 'signals', 'cars', 'trees', 'steam', 'posts'];
 
@@ -59,7 +59,9 @@ export function createContent(heightAt = LEVEL) {
     if (sloping) {
       const far = (a, b) => Math.hypot(points[a][0] - points[b][0], points[a][2] - points[b][2]);
       const n = [0, 1, 2].reduce((best, k) => (far(k, (k + 1) % 3) > far(best, (best + 1) % 3) ? k : best), 0), m = (n + 1) % 3, o = (n + 2) % 3;
-      if (far(n, m) > LONGEST) {
+      const missing = shares => { const at = k => shares.reduce((sum, v, q) => sum + v * points[q][k], 0); return Math.abs(heightAt(at(0), at(2)) - shares.reduce((sum, v, q) => sum + v * heights[q], 0)); };
+      const heights = points.map(q => heightAt(q[0], q[2])), between = v => [0, 1, 2].map(q => (q === n ? 1 - v : q === m ? v : 0));
+      if (far(n, m) > 1 && [[1 / 3, 1 / 3, 1 / 3], between(0.25), between(0.5), between(0.75)].some(v => missing(v) > OFF)) {
         const half = (p, q) => p.map((v, k) => (v + q[k]) / 2), at = half(points[n], points[m]), uv = half(uvs[n], uvs[m]);
         lay(kind, [points[n], at, points[o]], [uvs[n], uv, uvs[o]]);
         lay(kind, [at, points[m], points[o]], [uv, uvs[m], uvs[o]]);

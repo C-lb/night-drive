@@ -39,7 +39,17 @@ export const hongkong = {
 
   shopTints: PLASTER, // the pillars between shop fronts
 
-  // Building types. `faces` are layers from facades.js.
+  // The pictures of building fronts (facades.js) and of shops seen through their windows
+  // (interiors.js), at most 16 shops. A name is one of the drawings there, or one that the
+  // look brings itself in `draw`. `openAir` shops may stand open to the street.
+  faces: ['shophouse', 'shophouseBalcony', 'caged', 'flats', 'bayWindow', 'ribbon', 'grid', 'curtain', 'fins', 'party'],
+  interiors: {
+    openAir: ['cafe', 'roast', 'noodles', 'pharmacy', 'grocer', 'fruit'],
+    glazed: ['store', 'electrics', 'jewel', 'clothes', 'books', 'laundry', 'hardware', 'bakery', 'barber', 'lobby'],
+  },
+  draw: { faces: {}, shopBacks: {}, shopFronts: {} },
+
+  // Building types, with the names of their `faces`.
   kinds: {
     tonglau: {
       floors: [5, 9], floor: 3.3, bay: 2.9, width: [6, 12], depth: [12, 17], ground: 4.4,

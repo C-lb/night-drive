@@ -2,10 +2,10 @@
 // stands nearer the glass and is cut out, so that the two slide past each other as the
 // car goes by. materials.js adds the side walls, floor and lamps.
 //
-// Pictures are 4 by 4 in the order of SHOPS, drawn from 0 to 1 each way with y down.
+// Pictures are 4 by 4 in the order of the look's shops, drawn from 0 to 1 each way with y down.
 
 import { makeRng } from '../../drive/rng.js';
-import { SHOPS } from './shopNames.js';
+import { shopsOf } from './shopNames.js';
 import { createCanvas, css, grey, joined, layersOf, shade } from './paint.js';
 
 const SIZE = 2048, CELLS = 4, CELL = SIZE / CELLS;
@@ -121,12 +121,12 @@ const FRONT = {
   lobby(p) { for (const x of [0.12, 0.88]) { p.box(x - 0.05, 0.82, 0.1, 0.18, 0x504840); for (let k = 0; k < 30; k++) p.disc(x + (p.rng() - 0.5) * 0.16, 0.7 + (p.rng() - 0.5) * 0.22, 0.02, p.any([0x3a6a34, 0x4a7a3c, 0x2a5028])); } },
 };
 
-export function* paintInteriors() {
+export function* paintInteriors(look) {
   const pictures = [];
-  for (const [painters, cut] of [[BACK, false], [FRONT, true]]) {
+  for (const [painters, cut] of [[{ ...BACK, ...look.draw.shopBacks }, false], [{ ...FRONT, ...look.draw.shopFronts }, true]]) {
     const sheet = createCanvas(SIZE), solid = createCanvas(SIZE);
     if (!cut) { sheet.ink.fillStyle = grey(120); sheet.ink.fillRect(0, 0, SIZE, SIZE); }
-    for (const [n, name] of SHOPS.entries()) {
+    for (const [n, name] of shopsOf(look).entries()) {
       sheet.ink.save();
       sheet.ink.beginPath(); sheet.ink.rect((n % CELLS) * CELL, Math.floor(n / CELLS) * CELL, CELL, CELL); sheet.ink.clip();
       painters[name](pen(sheet, n, makeRng(`shop/${name}/${cut}`)));

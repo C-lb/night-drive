@@ -46,7 +46,7 @@ describe('packing for the graphics card', () => {
     for (const seed of [1, 5]) {
       const city = createCityPlan(seed, 'hongkong');
       for (let n = 0; n < 60; n++) {
-        const count = run(pack(wholePiece(city, n * 3 % 41 - 20, n * 7 % 37 - 18, look), to, () => box));
+        const count = run(pack(wholePiece(city, n * 3 % 41 - 20, n * 7 % 37 - 18, look), to, () => box, look));
         expect(count.lost).toBe(0);
         expect(count.boxes).toBeLessThanOrEqual(ROOM.boxes);
       }
@@ -54,7 +54,7 @@ describe('packing for the graphics card', () => {
   });
 
   it('leaves out more the further off, but never the big things', () => {
-    const content = wholePiece(plan, 2, 1, look), { steps, boxes } = run(pack(content, createPacked(), () => box));
+    const content = wholePiece(plan, 2, 1, look), { steps, boxes } = run(pack(content, createPacked(), () => box, look));
     expect(steps[0]).toBe(boxes);
     expect(steps).toHaveLength(STEPS.length);
     for (let n = 1; n < steps.length; n++) expect(steps[n]).toBeLessThanOrEqual(steps[n - 1]);

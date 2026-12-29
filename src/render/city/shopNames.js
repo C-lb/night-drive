@@ -1,6 +1,3 @@
-// Kinds of shop, in the order of their pictures (interiors.js), and what state one is in
-export const SHOPS = [
-  'cafe', 'roast', 'noodles', 'pharmacy', 'grocer', 'fruit', 'store', 'electrics',
-  'jewel', 'clothes', 'books', 'laundry', 'hardware', 'bakery', 'barber', 'lobby',
-];
+// Kinds of shop in a look, in the order of their pictures (interiors.js), and what state one is in
+export const shopsOf = ({ interiors }) => [...interiors.openAir, ...interiors.glazed];
 export const STATES = ['open', 'shut', 'door'];

@@ -5,7 +5,6 @@
 // Rows of pixels run down from the top, so within a cell y = 0 is the ceiling.
 
 import { makeRng } from '../../drive/rng.js';
-import { FACES } from './faceNames.js';
 import { createCanvas, css, grey, joined, layersOf, speckle } from './paint.js';
 
 const SIZE = 1024, CELLS = 4, CELL = SIZE / CELLS;
@@ -127,22 +126,26 @@ const PAINTERS = {
   },
 };
 
-export function* paintFacades() {
-  const pictures = [];
-  for (const name of FACES) {
+// Walls of small tiles, and walls of glass and metal that rain leaves clean
+const TILED = ['flats', 'bayWindow', 'ribbon', 'grid'], CLEAN = ['curtain', 'fins'];
+
+// A look's own drawing is a function like those above, with `tiled` or `clean` set on it if it is.
+export function* paintFacades(look) {
+  const pictures = [], painters = { ...PAINTERS, ...look.draw.faces };
+  for (const name of look.faces) {
     const rng = makeRng(`facade/${name}`), wall = createCanvas(SIZE), glass = createCanvas(SIZE), { ink } = wall;
     ink.fillStyle = grey(202);
     ink.fillRect(0, 0, SIZE, SIZE);
     glass.ink.fillStyle = '#000';
     glass.ink.fillRect(0, 0, SIZE, SIZE);
     speckle(ink, rng, 0, 0, SIZE, SIZE, 26000, 1.8, [grey(180, 0.22), grey(225, 0.22), grey(150, 0.16), 'rgba(110,96,74,.14)']);
-    if (['flats', 'bayWindow', 'ribbon', 'grid'].includes(name)) { // small tiles
+    if (TILED.includes(name) || painters[name].tiled) { // small tiles
       ink.fillStyle = grey(140, 0.3);
       for (let n = 0; n < SIZE; n += 10.6666) { ink.fillRect(0, n, SIZE, 1.2); ink.fillRect(n, 0, 1.2, SIZE); }
       for (let n = 0; n < 700; n++) { ink.fillStyle = grey(120 + rng() * 120, 0.22); ink.fillRect(Math.floor(rng() * 96) * 10.6666, Math.floor(rng() * 96) * 10.6666, 10, 10); }
     }
-    for (let y = 0; y < CELLS; y++) for (let x = 0; x < CELLS; x++) PAINTERS[name](pen(wall, glass, x, y), rng);
-    if (!['curtain', 'fins'].includes(name)) { // damp, soot and patched plaster
+    for (let y = 0; y < CELLS; y++) for (let x = 0; x < CELLS; x++) painters[name](pen(wall, glass, x, y), rng);
+    if (!CLEAN.includes(name) && !painters[name].clean) { // damp, soot and patched plaster
       for (let n = 0; n < 60; n++) {
         const x = rng() * SIZE, y = rng() * SIZE, long = 60 + rng() * 260, wide = 4 + rng() * 22, g = ink.createLinearGradient(0, y, 0, y + long);
         g.addColorStop(0, `rgba(48,42,32,${rng() * 0.28})`);
