@@ -1,0 +1,182 @@
+// Shop fronts and signs, and the light they throw.
+//
+// Signs that stick out from a wall share one record of what is taken on their side of the
+// street, so that no two run into each other. Over the road they keep above
+// look.signs.clearance, and never reach past the middle, where those opposite begin.
+
+import { KIND } from './content.js';
+import { diceFor } from './dice.js';
+import { takenOverhead } from './overhead.js';
+import { RAISED } from './streets.js';
+
+const STEEL = 0x3c3e40;
+const APART = 1.1; // metres between two signs along the street
+export const FASCIA = { low: 3.05, height: 0.95 };
+
+// `halfRoads` is half the width of the street on each side of the block.
+export function* buildSigns(plan, i, j, look, content, sites, halfRoads, insets) {
+  const mood = look.districts[plan.block(i, j).district], taken = { '+z': [], '-z': [], '+x': [], '-x': [] };
+  const blocked = takenOverhead(plan, i, j, look);
+  for (const [n, site] of sites.entries()) {
+    const d = diceFor(plan, `signs/${i}/${j}/${n}`);
+    if (site.lobby) lobby(content, d, site);
+    else shopFronts(content, d, site, look, mood);
+    if (site.side) blades(content, d, site, look, mood, taken[site.side], insets[site.side], halfRoads[site.side], blocked);
+    wallSigns(content, d, site, look, mood);
+    yield;
+  }
+}
+
+const boardsOf = (look, shape) => look.signs.boards.map((board, index) => ({ ...board, index })).filter(b => b.shape === shape);
+// Boards are numbered as in atlas order: `boards`, then `shops`, then street names.
+export const shopBoard = (look, n) => look.signs.boards.length + n;
+export const streetBoard = (look, n) => look.signs.boards.length + look.signs.shops.length + n;
+
+function colours({ pick, chance }, look, share) {
+  const tubes = chance(share), { signs } = look;
+  if (!tubes) {
+    const [panel, a, b] = pick(signs.boxes);
+    return { tubes, colours: [a, b, panel], glow: panel, power: signs.boxPower };
+  }
+  const [a, b] = pick(signs.neon);
+  return { tubes, colours: [a, b, pick([0x16100f, 0x0d1418, 0x1c1310, 0x101812])], glow: a, second: b, power: signs.tubePower };
+}
+
+function shine(content, sign, dress, { wide = true, yaw = sign.yaw, strength = 1 } = {}) {
+  const power = Math.sqrt(sign.w * sign.h) * (dress.tubes ? 3.4 : 4.6) * strength;
+  content.lights.push({ x: sign.x, y: sign.y, z: sign.z, colour: dress.glow, power, yaw, wide });
+  if (dress.second !== undefined && dress.second !== dress.glow) content.lights.push({ x: sign.x, y: sign.y - sign.h * 0.3, z: sign.z, colour: dress.second, power: power * 0.4, yaw, wide });
+}
+
+const flicker = ({ rng }) => (rng() < 0.05 ? 0.3 + rng() * 0.7 : 0);
+
+// ---- At street level ----
+
+function shopFronts(content, d, site, look, mood) {
+  const { rng, chance, pick } = d, { frame, from, to, over } = site, w = to - from;
+  const ground = site.ground, out = 0; // under an arcade the shops stay back
+  const units = Math.max(1, Math.round(w / (3.8 + rng() * 1.4))), wide = w / units;
+  const door = site.cut || units < 2 ? -1 : rng() < 0.5 ? 0 : units - 1; // the way up to the flats
+  const covered = !over && chance(site.canopyShare);
+  if (covered) canopy(content, d, site);
+  for (let n = 0; n < units; n++) {
+    const s = from + (n + 0.5) * wide, [x, , z] = frame.at(s, out), isDoor = n === door;
+    const open = !isDoor && chance(mood.open), shop = Math.floor(rng() * look.signs.shops.length), { kind } = look.signs.shops[shop];
+    content.shops.push({
+      x, y: RAISED, z, w: wide, h: ground, yaw: frame.yaw, kind, state: isDoor ? 'door' : open ? 'open' : 'shut', seed: rng(), tint: pick(look.kinds.tonglau.tints),
+    });
+    if (isDoor) {
+      const [a, b, c] = frame.at(s, 0.7, 2.9);
+      content.lights.push({ x: a, y: b, z: c, colour: 0xdfffe8, power: 1.6, yaw: frame.yaw, wide: false });
+      continue;
+    }
+    const dress = colours(d, look, 0.22), lit = open || chance(0.35);
+    const low = RAISED + Math.min(FASCIA.low, ground - FASCIA.height - 0.15), [fx, , fz] = frame.at(s, out + 0.14);
+    const sign = { x: fx, y: low + FASCIA.height / 2, z: fz, w: wide - 0.12, h: FASCIA.height, d: 0.24, yaw: frame.yaw };
+    content.signs.push({ ...sign, board: shopBoard(look, shop), ...pickOf(dress), power: lit ? dress.power * 0.8 : 0.06, flicker: flicker(d), over: false });
+    if (lit) shine(content, { ...sign, x: frame.at(s, 0.9)[0], z: frame.at(s, 0.9)[2] }, dress, { wide: false, strength: 0.8 });
+    if (open) {
+      const [a, , c] = frame.at(s, 1.3);
+      content.lights.push({ x: a, y: 1.5, z: c, colour: pick([0xfff0d2, 0xf2f8ff, 0xffe2b0]), power: 9, yaw: frame.yaw, wide: false });
+    }
+    if (!covered && !over && chance(0.4)) awning(content, d, frame, s, wide);
+  }
+}
+const pickOf = ({ tubes, colours: list }) => ({ tubes, colours: list });
+
+function canopy(content, { rng }, { frame, from, to, ground, tint }) {
+  const reach = 1.5 + rng() * 0.9, y = RAISED + ground, [x, , z] = frame.at((from + to) / 2, reach / 2);
+  content.box(KIND.concrete, tint, x, y + 0.08, z, to - from, 0.22, reach, frame.yaw);
+  for (let s = from + 1.4; s < to - 0.8; s += 2.9) {
+    const [a, , b] = frame.at(s, reach * 0.55);
+    content.box(KIND.tube, 0xf4f8ff, a, y - 0.06, b, 1.2, 0.05, 0.07, frame.yaw);
+  }
+}
+
+function awning(content, { pick, rng }, frame, s, w) {
+  const reach = 1.2 + rng() * 0.7, slope = 0.32, [x, , z] = frame.at(s, 0.3 + Math.cos(slope) * reach / 2);
+  content.box(KIND.canvas, pick([0x2f7d5a, 0xa8322a, 0x2d5f9c, 0xc9a13a, 0x7a7f84]), x, 2.95 + RAISED - Math.sin(slope) * reach / 2, z, w * 0.96, 0.04, reach, frame.yaw, slope);
+}
+
+function lobby(content, { rng }, site) {
+  const { frame, from, to } = site, w = to - from, n = Math.max(1, Math.round(w / 9));
+  for (let k = 0; k < n; k++) {
+    const s = from + (k + 0.5) * w / n, [x, , z] = frame.at(s, 0), [a, , b] = frame.at(s, 2);
+    content.shops.push({ x, y: RAISED, z, w: w / n, h: site.ground, yaw: frame.yaw, kind: 'lobby', state: 'open', seed: rng(), tint: 0x9aa0a4 });
+    content.lights.push({ x: a, y: 3, z: b, colour: 0xffe9c8, power: 11, yaw: frame.yaw, wide: false });
+  }
+}
+
+// ---- Sticking out ----
+
+function blades(content, d, site, look, mood, taken, inset, halfRoad, blocked) {
+  const { rng, whole, pick, chance } = d, { frame, from, to } = site, { signs } = look;
+  const ups = boardsOf(look, 'up'), acrosses = boardsOf(look, 'across'), top = Math.min(site.top - 0.5, 27);
+  const farthest = inset + halfRoad * 0.94;
+  for (let n = 0, count = whole(mood.signs.blades) * (to - from > 15 ? 2 : 1); n < count; n++) {
+    const tall = chance(0.5), board = pick(tall ? ups : acrosses);
+    const letters = [...board.text].length + (board.icon ? 1 : 0);
+    let w, h;
+    if (tall) { w = 1.05 + rng() * 0.75; h = Math.min(top - 6, w * Math.max(1.5, letters * 1.02)); } else {
+      w = (2.2 + rng() * 4.2) * mood.signs.reach + 0.8; h = w * (0.62 - Math.min(0.3, letters * 0.035));
+    }
+    if (h < 1) continue;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const s = from + 0.6 + rng() * (to - from - 1.2), gap = site.over + 0.35 + rng() * 0.5;
+      const near = gap, far = near + w, overRoad = far > inset;
+      const low = (overRoad ? signs.clearance : signs.overPavement + RAISED + (tall ? 0.9 : 1.6)), y = low + h / 2 + rng() * rng() * Math.max(0, top - low - h);
+      if (far > farthest || y + h / 2 > top + 1) { w = Math.max(1, Math.min(w, farthest - near - 0.05)); h = Math.min(h, tall ? h : w * 0.5); continue; }
+      const here = { s, near, far, low: y - h / 2, high: y + h / 2 };
+      // Seen from down the street, signs may overlap; they only must not touch.
+      if (taken.some(o => Math.abs(o.s - s) < APART && o.near < far + 0.3 && near < o.far + 0.3 && o.low < here.high + 0.4 && here.low < o.high + 0.4)) continue;
+      const [x, , z] = frame.at(s, (near + far) / 2), long = Math.abs(Math.sin(frame.yaw)) > 0.5; // reaching out along X
+      const rx = long ? w / 2 : 0.2, rz = long ? 0.2 : w / 2;
+      if (blocked.some(o => x + rx > o.x0 && x - rx < o.x1 && z + rz > o.z0 && z - rz < o.z1 && here.high > o.y0 && here.low < o.y1)) continue;
+      taken.push(here);
+      const dress = colours(d, look, mood.signs.neon);
+      const sign = { x, y, z, w, h, d: dress.tubes ? 0.22 : 0.34, yaw: frame.yaw + Math.PI / 2 };
+      content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power, flicker: flicker(d), over: overRoad });
+      shine(content, sign, dress);
+      hang(content, frame, s, near, far, y, h, site.over);
+      break;
+    }
+  }
+}
+
+// The steel that holds a sign: two arms from the wall, and wires from above
+function hang(content, frame, s, near, far, y, h, from) {
+  for (const up of [h / 2 + 0.08, -h / 2 - 0.05]) content.bar(KIND.metal, STEEL, frame.at(s, from, y + up), frame.at(s, far, y + up), 0.09);
+  if (far - near < 1.6) return;
+  const lift = Math.min(3, (far - near) * 0.6);
+  for (const side of [-0.7, 0.7]) content.bar(KIND.metal, STEEL, frame.at(s + side, from, y + h / 2 + lift), frame.at(s, near + (far - near) * 0.8, y + h / 2 + 0.1), 0.035);
+}
+
+// ---- Flat on the wall, and on the roof ----
+
+function wallSigns(content, d, site, look, mood) {
+  const { rng, chance, pick } = d, { frame, from, to, out, bottom, top } = site, w = to - from;
+  if (w > 3 && chance(mood.signs.wall) && top - bottom > 5) {
+    const tall = !site.cut && chance(0.45), board = pick(boardsOf(look, tall ? 'up' : 'across')), letters = [...board.text].length;
+    const wide = tall ? 1.3 + rng() * 0.9 : Math.min(w * 0.86, 4 + rng() * 6), high = tall ? Math.min(top - bottom - 1.5, wide * Math.max(1.6, letters)) : Math.min(3.4, wide * 0.36);
+    const s = tall ? (chance(0.5) ? from + wide / 2 + 0.3 : to - wide / 2 - 0.3) : (from + to) / 2, y = bottom + 0.7 + high / 2 + (chance(0.3) ? 3.2 : 0);
+    if (y + high / 2 < top) {
+      const reach = site.cages > 0 || site.units > 0.3 ? 1.05 : 0.45, dress = colours(d, look, mood.signs.neon + 0.15), [x, , z] = frame.at(s, out + reach);
+      const sign = { x, y, z, w: wide, h: high, d: 0.25, yaw: frame.yaw };
+      content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power, flicker: flicker(d), over: false });
+      const [a, , b] = frame.at(s, out + reach + 0.6);
+      shine(content, { ...sign, x: a, z: b }, dress, { strength: 0.9 });
+      for (const side of [-0.35, 0.35]) content.bar(KIND.metal, STEEL, frame.at(s + side * wide, out, y), frame.at(s + side * wide, out + reach, y), 0.07);
+    }
+  }
+  if (w > 7 && top < 45 && chance(mood.signs.roof)) {
+    const board = pick(boardsOf(look, 'across')), wide = Math.min(w * 0.85, 13), high = wide * 0.4, y = top + 1.4 + high / 2, dress = colours(d, look, 0.8);
+    const [x, , z] = frame.at((from + to) / 2, out - 0.8), sign = { x, y, z, w: wide, h: high, d: 0.3, yaw: frame.yaw };
+    content.signs.push({ ...sign, board: board.index, ...pickOf(dress), power: dress.power * 1.15, flicker: flicker(d), over: false });
+    shine(content, sign, dress);
+    for (let k = 0; k <= 4; k++) {
+      const s = (from + to) / 2 + (k / 4 - 0.5) * wide * 0.94;
+      content.bar(KIND.metal, STEEL, frame.at(s, out - 1, top), frame.at(s, out - 1, y + high / 2), 0.11);
+      content.bar(KIND.metal, STEEL, frame.at(s, out - 3.2, top), frame.at(s, out - 1, y + high * 0.3), 0.09);
+    }
+  }
+}
