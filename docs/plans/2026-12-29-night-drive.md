@@ -22,6 +22,12 @@ Caleb wants something to put on and watch: a night drive with his music playing.
 
 **Added by Caleb on 29 Dec, after work began:** the feel of a real, vibrant city seen in something like Google Earth, but with the streets empty: a Chinese city, Hong Kong, Japan, San Francisco or New York. It applies to the roadtrip as well.
 
+**Added by Caleb on 30 Dec:** the drives go at 80km/h or more, with no stopping at all. This wins over any lower speed, red light or hairpin below.
+
+- **Roadtrip:** with FSD on, never under 80 once up to speed. Straights 100 to 110, winding parts 85 to 95, no bend under about 200m radius, and junctions are forks and wide slip roads instead of right-angled turns. The pass climbs in long sweeps, without hairpins.
+- **City:** 80 on streets and 90 on avenues. Every light is green for the car, and nothing makes it stop. A right-angled corner can't be taken at 80, so it rolls through those as fast as is comfortable, and turns come less often (builder's call).
+- **Light traffic** keeps up or keeps out of the way. Driving by hand, the person can still brake and stop.
+
 **Told to Caleb, not objected to:** one new app separate from Snow Rally, reusing its car and rendering; a local helper controls the Spotify desktop app instead of Spotify's web API; it works on his Mac only; the inside view has a dashboard, a wheel that turns by itself, and a centre screen with album art and FSD's view of the road.
 
 **Builder's calls, open to change:** everything below that is not in those two lists.
