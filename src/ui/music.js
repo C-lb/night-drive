@@ -1,16 +1,16 @@
-// What Spotify is playing, and the small card that shows it.
+// What Spotify is playing, and the small card that shows it, made as the car's radio.
 //
 // createMusic keeps the data and knows nothing of the page's looks. Anything can draw
 // its `state`: the card does, and so can the screen in the car.
 
 import './music.css';
+import { createDotScreen, createReadout } from './dotDisplay.js';
 import { element, icon, onChange } from './dom.js';
 
 const EVERY = 2000;             // ms between answers
 const AFTER_COMMAND = [300, 900]; // and the first two after a button, as Spotify takes a moment
 export const GIVE_UP = 20000;   // ms to wait for the helper, or for Spotify to open. The helper's PLAY_LIMIT is shorter
 const TRIES = 3;                // failures in a row before the helper counts as gone
-const PICTURE_AGAIN = 4000;     // ms before a picture that failed is tried once more
 const JUMP = 1;                 // seconds off before the position counts as changed
 
 const NOTHING = { available: false, running: false, playing: false, kind: null, title: '', artist: '', album: '', art: null, duration: 0, problem: null };
@@ -169,15 +169,16 @@ export function createMusic({ fetch = (...args) => globalThis.fetch(...args), no
   };
 }
 
-// What the card should say: null for no card, {heading, text, action} for a message, or
+// What the card should say: null for no card, {heading, brief, text, action} for a message
+// (brief is the heading for the radio's window, under "Spotify"), or
 // {title, detail, art, playing, canSkip} for something playing.
 export function cardView(state) {
   if (!state.available) return null;
-  if (state.opening) return { heading: 'Opening Spotify', text: '', action: null };
-  if (state.problem === 'permission') return { heading: 'macOS is blocking Spotify', action: null,
+  if (state.opening) return { heading: 'Opening Spotify', brief: 'Opening', text: '', action: null };
+  if (state.problem === 'permission') return { heading: 'macOS is blocking Spotify', brief: 'Blocked by macOS', action: null,
     text: 'Allow it in System Settings > Privacy & Security > Automation, under the app you started Night Drive from.' };
-  if (state.problem) return { heading: 'Spotify isn’t answering', text: 'If macOS is asking for permission to control Spotify, allow it.', action: null };
-  if (!state.running) return { heading: 'Spotify is closed', text: '', action: 'open' };
+  if (state.problem) return { heading: 'Spotify isn’t answering', brief: 'Not answering', text: 'If macOS is asking for permission to control Spotify, allow it.', action: null };
+  if (!state.running) return { heading: 'Spotify is closed', brief: 'Closed', text: '', action: 'open' };
 
   const { kind, title, artist, album, art, playing } = state;
   const shown = { art, playing, canSkip: true };
@@ -186,66 +187,47 @@ export function cardView(state) {
   return { ...shown, title: title || 'Untitled track', detail: artist || album || (kind === 'local' ? 'Local file' : '') };
 }
 
+// The same for the radio's window: two lines, and whether there is a time to show.
+export function faceOf(state) {
+  const view = cardView(state);
+  if (!view) return null;
+  if (view.heading) return { lines: ['Spotify', view.brief], timed: false, playing: false, dim: false, duration: 0 };
+  return { lines: [view.title, view.detail], timed: state.kind !== null, playing: view.playing, dim: state.changing, duration: state.duration };
+}
+
 const LINK_PROBLEMS = {
   link: 'That isn’t a Spotify link to a playlist, album, artist or track.',
   permission: 'macOS is blocking Spotify.',
   closed: 'Spotify didn’t open in time. Try again.',
 };
 
-// Shows pictures in an <img>, which is hidden while there is none. One that fails is tried once more.
-export function keepPicture(img) {
-  let address = null, tried = false, timer = null;
-  img.addEventListener('load', () => { img.hidden = false; });
-  img.addEventListener('error', () => {
-    img.hidden = true;
-    if (tried || !address) return;
-    tried = true;
-    timer = setTimeout(() => { img.src = address; }, PICTURE_AGAIN);
-  });
-  return {
-    show(next) {
-      clearTimeout(timer);
-      address = next;
-      tried = false;
-      if (address) img.src = address;
-      else { img.removeAttribute('src'); img.hidden = true; }
-    },
-    dispose() {
-      clearTimeout(timer);
-      address = null;
-    },
-  };
-}
-
 export function createMusicCard(root, music) {
   const { state } = music;
-  const button = (kind, label, onclick, ...children) => element('button', { type: 'button', class: kind, title: label, 'aria-label': label, onclick }, ...children);
+  const key = (name, label, onclick, ...children) => element('button', { type: 'button', class: `music-key music-${name}`, title: label, 'aria-label': label, onclick }, ...children);
 
-  const art = element('img', { alt: '', hidden: true }), picture = keepPicture(art);
-  const title = element('div', { class: 'music-title', dir: 'auto' }), detail = element('div', { class: 'music-detail', dir: 'auto' });
-  const previous = button('music-icon', 'Previous', () => music.previous(), icon('previous'));
-  const toggle = button('music-icon', 'Play', () => music.toggle(), icon('play'));
-  const next = button('music-icon', 'Next', () => music.next(), icon('next'));
-  const linkButton = button('music-icon music-quiet music-link', 'Play a Spotify link', () => showForm(form.hidden), icon('link'));
-  const bar = element('div');
-  const buttons = element('div', { class: 'music-buttons' }, previous, toggle, next);
-  const track = element('div', {},
-    element('div', { class: 'music-row' }, element('div', { class: 'music-art' }, icon('music'), art),
-      element('div', { class: 'music-main' }, element('div', { class: 'music-names' }, title, detail), buttons)),
-    element('div', { class: 'music-progress', 'aria-hidden': 'true' }, bar));
+  // The window is a picture of text, so the text is here as well for whoever can't see it.
+  const panel = element('canvas', { 'aria-hidden': 'true' });
+  const title = element('div'), detail = element('div'), names = element('div', { class: 'music-unseen' }, title, detail);
+  const glass = element('div', { class: 'music-window' }, panel, names);
 
-  const heading = element('div', { class: 'music-heading' }), says = element('div', { class: 'music-says' });
-  const open = element('button', { type: 'button', class: 'music-text', onclick: () => music.open() }, 'Open');
-  const actions = element('div', { class: 'music-buttons' }, open);
-  const message = element('div', { class: 'music-message' }, element('div', { role: 'status' }, heading, says), actions);
+  const heading = element('div', { class: 'music-unseen' }), says = element('div', { class: 'music-says' });
+  const message = element('div', { role: 'status' }, heading, says);
 
   const input = element('input', { type: 'text', 'aria-label': 'Spotify link', placeholder: 'Playlist, album or track link', autocomplete: 'off', spellcheck: 'false',
     oninput: () => sayError('') });
-  const submit = element('button', { type: 'submit', class: 'music-text' }, 'Play');
+  const submit = element('button', { type: 'submit', class: 'music-key' }, 'Play');
   const error = element('div', { class: 'music-error', role: 'alert' });
   const form = element('form', { class: 'music-form', hidden: true, onsubmit: playLink }, element('div', { class: 'music-field' }, input, submit), error);
 
-  const card = element('section', { class: 'music', 'aria-label': 'Music', hidden: true }, track, message, form);
+  const previous = key('previous', 'Previous', () => music.previous(), icon('previous'));
+  const toggle = key('toggle', 'Play', () => music.toggle(), icon('play'));
+  const next = key('next', 'Next', () => music.next(), icon('next'));
+  const open = element('button', { type: 'button', class: 'music-key music-open', onclick: () => music.open() }, 'Open Spotify');
+  const linkButton = key('link', 'Play a Spotify link', () => showForm(form.hidden), icon('link'));
+  const keys = element('div', { class: 'music-keys' }, previous, next, open, linkButton);
+
+  const card = element('section', { class: 'music', 'aria-label': 'Car radio', hidden: true }, toggle, element('div', { class: 'music-side' }, glass, message, form, keys));
+  root.append(card);
 
   // The keys drive the car, so typing stays in the field, a button keeps its own
   // Space and Enter, and a click leaves the focus where it was.
@@ -277,77 +259,93 @@ export function createMusicCard(root, music) {
     if (submit.disabled) return;
     if (!input.value.trim()) return input.focus();
     submit.disabled = true;
+    submit.setAttribute('aria-busy', 'true');
     submit.textContent = 'Starting';
     const sent = input.value;
     const result = await music.play(sent);
     submit.disabled = false;
+    submit.setAttribute('aria-busy', 'false');
     submit.textContent = 'Play';
     if (form.hidden || input.value !== sent) return; // closed or changed while waiting
     if (result.ok) showForm(false);
     else sayError(LINK_PROBLEMS[result.problem] ?? 'Spotify didn’t answer. Try again.');
   }
 
+  // ---- The window ----
+  const colours = getComputedStyle(card), lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const screen = createDotScreen(panel, { colour: colours.getPropertyValue('--lit'), faint: colours.getPropertyValue('--unlit'), size: parseFloat(colours.getPropertyValue('--dot')), still: () => lessMotion.matches });
+  const readout = createReadout(screen, { position: () => state.position });
+  // Its room is only known when the page has been laid out, or comes to be again. A new
+  // pixel ratio, from zooming or another monitor, also resizes the page.
+  let room = 0, fitting = null;
+  const fit = () => { if (room && screen.fit(room, devicePixelRatio)) readout.refresh(); };
+  // In the next frame, as a new height for the window would be a change of size during one.
+  const sizes = new ResizeObserver(([entry]) => {
+    room = entry.contentRect.width;
+    cancelAnimationFrame(fitting);
+    fitting = requestAnimationFrame(fit);
+  });
+  sizes.observe(glass);
+  window.addEventListener('resize', fit);
+  lessMotion.addEventListener('change', readout.refresh);
+  // Whoever placed the card hides it or lets it fade.
+  const look = () => readout.setSeen(!document.hidden && !card.hidden && !root.hidden && !root.hasAttribute('data-faded'));
+  const fades = new MutationObserver(look);
+  fades.observe(root, { attributes: true, attributeFilter: ['hidden', 'data-faded'] });
+  document.addEventListener('visibilitychange', look);
+
   const setText = node => onChange(text => { node.textContent = text; });
-  const setLong = node => onChange(text => { node.textContent = text; node.title = text; });
-  const show = { title: setLong(title), detail: setLong(detail), heading: setText(heading),
+  const show = { title: setText(title), detail: setText(detail), heading: setText(heading),
+    hint: onChange(text => { glass.title = text; }),
     says: onChange(text => { says.textContent = text; says.hidden = !text; }),
-    art: onChange(picture.show),
     playing: onChange(playing => {
       toggle.title = playing ? 'Pause' : 'Play';
       toggle.setAttribute('aria-label', toggle.title);
       toggle.replaceChildren(icon(playing ? 'pause' : 'play'));
     }),
-    progress: onChange(share => { bar.style.transform = `scaleX(${share})`; }),
-    // The link button goes wherever the buttons are.
-    home: onChange(home => { home?.append(linkButton); if (!home) linkButton.remove(); }),
   };
 
-  // Moves the progress line on. The card does this by itself twice a second.
-  function update() {
-    if (!card.hidden) show.progress(state.duration ? Math.round(state.position / state.duration * 1000) / 1000 : 0);
-  }
-
-  let timer = null;
   function render() {
     const view = cardView(state);
     card.hidden = !view;
-    clearInterval(timer);
+    look();
     if (!view) return showForm(false);
-    const isTrack = view.title !== undefined;
-    track.hidden = !isTrack;
-    message.hidden = isTrack;
-    card.toggleAttribute('data-changing', state.changing);
-    if (isTrack) {
-      show.title(view.title);
-      show.detail(view.detail);
-      show.art(view.art);
-      show.playing(view.playing);
-      previous.disabled = next.disabled = !view.canSkip;
-      show.home(buttons);
-      if (view.playing) timer = setInterval(update, 500);
-    } else {
-      show.heading(view.heading);
-      show.says(view.text);
-      actions.hidden = !view.action;
-      show.home(view.action ? actions : null);
-      if (!view.action && !state.opening && !form.hidden) showForm(false);
-    }
-    update();
+    const isTrack = view.title !== undefined, canOpen = view.action === 'open';
+    names.hidden = !isTrack;
+    show.title(isTrack ? view.title : '');
+    show.detail(isTrack ? view.detail : '');
+    show.hint(isTrack ? [view.title, view.detail].filter(Boolean).join('\n') : '');
+    show.heading(isTrack ? '' : view.heading);
+    show.says(isTrack ? '' : view.text);
+    show.playing(isTrack && view.playing);
+    // Keys that can do nothing stay in their places, unlit.
+    toggle.disabled = !isTrack;
+    previous.disabled = next.disabled = !isTrack || !view.canSkip;
+    linkButton.disabled = !isTrack && !canOpen;
+    previous.hidden = next.hidden = canOpen;
+    open.hidden = !canOpen;
+    if (linkButton.disabled && !state.opening && !form.hidden) showForm(false);
+    readout.show(faceOf(state));
   }
 
   sayError('');
   linkButton.setAttribute('aria-expanded', 'false');
-  root.append(card);
   const off = music.onChange(render);
   render();
 
   return {
     element: card,
-    update,
+    // Brings the window up to date. It does this by itself whenever something on it changes.
+    update: readout.tick,
     dispose() {
       off();
-      clearInterval(timer);
-      picture.dispose();
+      readout.stop();
+      sizes.disconnect();
+      cancelAnimationFrame(fitting);
+      fades.disconnect();
+      window.removeEventListener('resize', fit);
+      lessMotion.removeEventListener('change', readout.refresh);
+      document.removeEventListener('visibilitychange', look);
       card.remove();
     },
   };

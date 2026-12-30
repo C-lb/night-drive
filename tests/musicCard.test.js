@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cardView, createMusic, keepPicture } from '../src/ui/music.js';
+import { cardView, createMusic, createMusicCard, faceOf } from '../src/ui/music.js';
+import { createPage } from './page.js';
 
 const SONG = { available: true, running: true, playing: true, kind: 'track', title: 'Glass Harbour', artist: 'The Placeholders', album: 'Made Up',
   art: '/music/art?v=1', position: 10, duration: 200, problem: null };
@@ -282,45 +283,102 @@ describe('what the card says', () => {
   test('no helper', () => { expect(view({ available: false })).toBe(null); });
 });
 
-describe('the picture', () => {
-  // Stands in for an <img>, noting each time it is told to load.
-  class Image extends EventTarget {
-    loads = [];
-    hidden = true;
-    set src(address) { this.loads.push(address); }
-    removeAttribute() { this.loads.push(null); }
-    say(type) { this.dispatchEvent(new Event(type)); }
-  }
-  const image = () => new Image();
-  test('one that fails is tried once more, a little later', async () => {
-    const img = image(), picture = keepPicture(img);
-    picture.show('/a');
-    img.say('error');
-    expect(img).toMatchObject({ hidden: true, loads: ['/a'] });
+describe('what the radio lights up', () => {
+  const face = change => faceOf({ ...SONG, opening: false, changing: false, ...change });
+  test('a track: title, artist and time', () => {
+    expect(face()).toEqual({ lines: ['Glass Harbour', 'The Placeholders'], timed: true, playing: true, dim: false, duration: 200 });
+    expect(face({ playing: false })).toMatchObject({ timed: true, playing: false });
+  });
+  test('the old names go dim at once while the track is changing', () => {
+    expect(face({ changing: true })).toMatchObject({ lines: ['Glass Harbour', 'The Placeholders'], dim: true });
+  });
+  test('adverts, podcasts and local files by what is known of them', () => {
+    expect(face({ kind: 'advert', title: 'Placeholder Tea', artist: '' })).toMatchObject({ lines: ['Advert', 'Placeholder Tea'], timed: true });
+    expect(face({ kind: 'podcast', title: 'Part One', artist: '', album: 'A Made Up Show' }).lines).toEqual(['Part One', 'A Made Up Show']);
+    expect(face({ kind: 'local', title: '', artist: '', album: '' }).lines).toEqual(['Untitled track', 'Local file']);
+  });
+  test('no time when nothing is loaded', () => {
+    expect(face({ kind: null, title: '', artist: '', album: '', playing: false })).toMatchObject({ lines: ['Nothing playing', ''], timed: false });
+  });
+  test('Spotify and what is the matter with it, and never an old song or time', () => {
+    const says = change => { const { lines, timed, playing, dim } = face(change); expect({ timed, playing, dim }).toEqual({ timed: false, playing: false, dim: false }); return lines; };
+    expect(says({ running: false })).toEqual(['Spotify', 'Closed']);
+    expect(says({ running: false, opening: true })).toEqual(['Spotify', 'Opening']);
+    expect(says({ problem: 'permission' })).toEqual(['Spotify', 'Blocked by macOS']);
+    for (const problem of ['timeout', 'failed']) expect(says({ problem })).toEqual(['Spotify', 'Not answering']);
+  });
+  test('nothing without a helper', () => { expect(face({ available: false })).toBe(null); });
+});
+
+describe('the card on a page', () => {
+  let sheet, root, card, screen;
+  beforeEach(async () => {
+    sheet = createPage(page);
+    root = sheet.element('div');
+    music.start();
+    await pass(0);
+    card = createMusicCard(root, music);
+    screen = sheet.canvases.find(canvas => card.element.contains(canvas));
+    sheet.resize(card.element, 250);
+    await pass(50);
+  });
+  afterEach(() => { card.dispose(); });
+  const draws = async ms => { const from = screen.drawn; await pass(ms); return screen.drawn - from; };
+
+  test('draws the time once a second', async () => {
+    expect(screen.drawn).toBeGreaterThan(0);
+    expect(await draws(5000)).toBe(5);
+  });
+  test('not while the tab is hidden, though the song goes on, and at once when it is back', async () => {
+    // Only the card is told, as the music stops asking by itself
+    page.hidden = true; page.dispatchEvent(new Event('visibilitychange'));
+    expect(await draws(5000)).toBe(0);
+    page.hidden = false;
+    const from = screen.drawn;
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(screen.drawn).toBe(from + 1);
+  });
+  test('not while the interface has faded or is hidden', async () => {
+    for (const name of ['data-faded', 'hidden']) {
+      root.toggleAttribute(name, true);
+      expect(await draws(5000)).toBe(0);
+      const from = screen.drawn;
+      root.toggleAttribute(name, false);
+      expect(screen.drawn).toBe(from + 1);
+      expect(await draws(3000)).toBe(3);
+    }
+  });
+  test('nothing runs or listens after it is taken away', async () => {
+    music.stop();
+    card.dispose();
+    expect(root.children).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    page.dispatchEvent(new Event('visibilitychange'));
+    root.toggleAttribute('data-faded', true); root.toggleAttribute('data-faded', false);
+    expect(await draws(5000)).toBe(0);
+  });
+  test('the title and artist are there as text, and keys that can do nothing are off', async () => {
+    const text = () => card.element.textContent, keys = () => sheet.all(card.element, 'button').filter(key => !key.hidden && !key.closed);
+    expect(text()).toContain('Glass Harbour');
+    expect(text()).toContain('The Placeholders');
+    expect(keys().map(key => [key.getAttribute('aria-label'), key.disabled])).toEqual([['Pause', false], ['Previous', false], ['Next', false], ['Play a Spotify link', false]]);
+    server.state = { ...SONG, problem: 'permission' };
     await pass(2000);
-    expect(img.loads).toEqual(['/a']);
-    await pass(3000);
-    expect(img.loads).toEqual(['/a', '/a']);
-    img.say('load');
-    expect(img.hidden).toBe(false);
+    expect(text()).toContain('System Settings > Privacy & Security > Automation');
+    expect(text()).not.toContain('Glass Harbour');
+    expect(keys().every(key => key.disabled)).toBe(true);
   });
-  test('but only once for each', async () => {
-    const img = image(), picture = keepPicture(img);
-    picture.show('/a');
-    for (let i = 0; i < 3; i++) { img.say('error'); await pass(10000); }
-    expect(img.loads).toEqual(['/a', '/a']);
-    picture.show('/b');
-    img.say('error'); await pass(10000);
-    expect(img.loads).toEqual(['/a', '/a', '/b', '/b']);
-  });
-  test('and not when the song has changed or the card is gone', async () => {
-    const img = image(), picture = keepPicture(img);
-    picture.show('/a'); img.say('error');
-    picture.show('/b'); await pass(10000);
-    expect(img.loads).toEqual(['/a', '/b']);
-    img.say('error'); picture.show(null); await pass(10000);
-    expect(img).toMatchObject({ hidden: true, loads: ['/a', '/b', null] });
-    picture.show('/c'); img.say('error'); picture.dispose(); await pass(10000);
-    expect(img.loads).toEqual(['/a', '/b', null, '/c']);
+  test('while a link is being sent its key says so, and is marked as busy', async () => {
+    const [field] = sheet.all(card.element, 'input'), [form] = sheet.all(card.element, 'form'), send = sheet.all(form, 'button')[0];
+    sheet.all(card.element, 'button').find(key => key.getAttribute('aria-label') === 'Play a Spotify link').dispatchEvent(new Event('click'));
+    let answer;
+    server.reply = call => call.url === '/music/play' ? new Promise(resolve => { answer = resolve; }) : null;
+    field.value = 'a link';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect([send.textContent, send.disabled, send.getAttribute('aria-busy')]).toEqual(['Starting', true, 'true']);
+    answer(json({ ok: false, problem: 'link' }, 400));
+    await pass(0);
+    expect([send.textContent, send.disabled, send.getAttribute('aria-busy')]).toEqual(['Play', false, 'false']);
+    expect(card.element.textContent).toContain('That isn’t a Spotify link');
   });
 });

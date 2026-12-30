@@ -1,63 +1,58 @@
-/* The music card. It says nothing about where it sits: whoever adds it places it. */
+/* The car radio. It says nothing about where it sits: whoever adds it places it. */
 .music {
-  --sheet: rgb(13 17 24 / .95);
-  --control: #263041;
-  --control-hover: #323e52;
-  --control-press: #1d2533;
-  --well: #090c12;
-  --hairline: rgb(200 212 232 / .16);
-  --ink: #eef2f8;
-  --ink-2: #b6c0cf;
-  --ink-3: #79859a;
+  /* The radio's own colours */
+  --plate: #171a20;
+  --edge: #050608;
+  --rim: rgb(200 212 232 / .16);
+  --glass: #03100f;
+  --lit: #8dfbe8;
+  --unlit: rgb(141 251 232 / .085);
+  --legend: #63d3c0;
+  --legend-off: #5b6673;
+  --key: #272c35;
+  --key-hover: #323843;
+  --key-press: #1c2027;
+  --key-rim: rgb(200 212 232 / .1);
   --bad: #ff9d8c;
-  --radius: 10px;
-  --target: 2.5em;
-  width: 22em; box-sizing: border-box; padding: .9em; border-radius: 14px;
-  background: var(--sheet); box-shadow: 0 0 0 1px var(--hairline); color: var(--ink);
-  font: 500 var(--size, 13px)/1.4 var(--font, system-ui, sans-serif); text-align: left; pointer-events: auto;
+
+  --dot: 1.5; /* CSS pixels from one dot to the next */
+  --target: 30px;
+  display: flex; gap: 14px; width: 368px; box-sizing: border-box; padding: 10px 12px 10px 14px; border-radius: 6px;
+  background: var(--plate); box-shadow: inset 0 0 0 1px var(--rim), 0 0 0 3px var(--edge), 0 18px 40px -16px rgb(0 0 0 / .6);
+  color: var(--ink); font: 500 var(--size)/1.5 var(--font-sans); text-align: left; pointer-events: auto;
   -webkit-font-smoothing: antialiased;
 }
-.music *, .music *::before { box-sizing: border-box; }
+.music * { box-sizing: border-box; }
 .music[hidden], .music [hidden] { display: none !important; }
-.music .icon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.music-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.music-row { display: flex; gap: .9em; }
-.music-art { position: relative; flex: none; width: 5.9em; height: 5.9em; border-radius: 8px; overflow: hidden;
-  display: grid; place-items: center; background: var(--control); color: var(--ink-2); }
-.music-art .icon { width: 1.8em; height: 1.8em; }
-.music-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.music-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: .4em; }
-.music-title, .music-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.4em; }
-.music-title { font-weight: 600; font-size: 1.08em; }
-.music-detail { color: var(--ink-2); }
-.music[data-changing] .music-names { opacity: .55; }
+.music-side { flex: 1; min-width: 0; }
+.music-window { position: relative; padding: 6px 8px; border-radius: 3px; background: var(--glass); box-shadow: 0 0 0 1px var(--edge), 0 0 0 2px var(--key-rim); overflow: hidden; }
+.music-window canvas { display: block; width: 0; height: 51px; }
 
-.music-buttons { display: flex; align-items: center; gap: .15em; margin-left: -.55em; }
-.music button { display: inline-flex; align-items: center; justify-content: center; flex: none; height: var(--target); margin: 0; border: 0;
-  border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
-.music .music-icon { width: var(--target); background: none; }
-.music .music-link { margin-left: auto; }
-.music button:hover { background: var(--control-hover); }
-.music button:active { background: var(--control-press); }
-.music .music-quiet { color: var(--ink-2); }
-.music .music-quiet[aria-expanded=true] { background: var(--control); color: var(--ink); }
-.music button:disabled { background: none; color: var(--ink-3); cursor: default; }
-.music :is(button, input):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.music-text { padding: 0 1.2em; }
+.music-keys { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 4px; background: var(--edge); }
+.music-key { display: inline-flex; align-items: center; justify-content: center; flex: 1; min-width: 0; height: var(--target); margin: 0; padding: 0 12px; border: 0; border-radius: 3px;
+  background: var(--key); box-shadow: inset 0 0 0 1px var(--key-rim); color: var(--legend); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.music-key:hover { background: var(--key-hover); color: var(--lit); }
+.music-key:active, .music-key[aria-expanded=true] { background: var(--key-press); color: var(--lit); transform: translateY(1px); }
+.music-key:disabled { background: var(--key); color: var(--legend-off); cursor: default; transform: none; }
+.music-key[aria-busy=true] { color: var(--legend); } /* it says that it is working */
+.music-key .icon { width: 15px; height: 15px; }
+.music-open { flex: 3; }
+.music-link { flex: .75; }
+/* The big round one that such radios have on the left. It stays put when the radio grows upwards. */
+.music-toggle { flex: none; align-self: flex-end; width: 70px; height: 70px; margin-bottom: 19px; padding: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--key-rim), 0 0 0 3px var(--edge), 0 0 0 4px var(--rim); }
+.music-toggle .icon { width: 22px; height: 22px; }
+.music :is(button, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; z-index: 1; }
 
-.music-progress { height: 2px; margin-top: .9em; border-radius: 1px; background: var(--hairline); overflow: hidden; }
-.music-progress div { height: 100%; background: var(--ink-2); transform-origin: left; transform: scaleX(0); }
+.music-says { margin-top: 10px; color: var(--ink-dim); }
+.music-form { margin-top: 10px; }
+.music-field { display: flex; gap: 6px; }
+.music-field .music-key { flex: none; }
+.music input { flex: 1; min-width: 0; height: var(--target); padding: 0 10px; border: 0; border-radius: 3px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--rim); color: var(--ink); font: inherit; text-overflow: ellipsis; }
+.music input::placeholder { color: var(--ink-dim); opacity: 1; }
+.music input[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--bad); }
+.music-error { margin-top: 6px; color: var(--bad); }
 
-.music-heading { font-weight: 600; font-size: 1.08em; }
-.music-says { margin-top: .3em; color: var(--ink-2); line-height: 1.5; }
-.music-message .music-buttons { margin: .7em 0 0; }
-
-.music-form { margin-top: .9em; }
-.music-field { display: flex; gap: .5em; }
-.music input { flex: 1; min-width: 0; height: var(--target); padding: 0 .8em; border: 1px solid var(--hairline); border-radius: var(--radius);
-  background: var(--well); color: var(--ink); font: inherit; }
-.music input::placeholder { color: var(--ink-3); opacity: 1; }
-.music input[aria-invalid=true] { border-color: var(--bad); }
-.music-error { margin-top: .5em; color: var(--bad); line-height: 1.45; }
-
-@media (pointer: coarse) { .music { --target: 44px; } }
+@media (pointer: coarse) { .music { --target: 44px; } .music-toggle { margin-bottom: 26px; } }
+@media (max-width: 559px) { .music-field { flex-wrap: wrap; } .music input { flex-basis: 100%; } .music-field .music-key { flex: 1; } }

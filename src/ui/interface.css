@@ -52,15 +52,45 @@ body[data-faded] { cursor: none; }
 .display-buttons { display: flex; gap: 8px; margin-top: 10px; }
 .display-buttons button { flex: 1; min-height: 32px; padding: 5px 10px; }
 .display-buttons [aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--ink-dim); background: var(--surface-hover); }
-.driving .music { position: absolute; right: 20px; bottom: 20px; }
+.driving .music { position: absolute; right: 23px; bottom: 23px; } /* its edge is 3px wide */
 
 .toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); padding: 10px 20px; border-radius: var(--radius-small); background: var(--sheet); box-shadow: 0 0 0 1px var(--hairline); white-space: nowrap; opacity: 0; transition: opacity .25s; }
 .toast[data-shown] { opacity: 1; }
 
 @media (pointer: coarse) { .press, .display-buttons button { min-height: 44px; } .answers span { padding: 12px 6px; } }
-@media (max-width: 720px) {
+/* Where the radio goes. The chase camera shows the car in the middle, up to 0.2 of the window's
+   height to each side, and the radio takes 394px from the right. So the wider and lower
+   windows have it at the bottom right, and the others at the top right, with notes on the left. */
+@media (min-width: 721px) and (max-width: 1050px), (min-width: 721px) and (max-width: 1130px) and (min-height: 600px), (min-width: 721px) and (max-width: 1210px) and (min-height: 800px),
+  (min-width: 721px) and (max-width: 1290px) and (min-height: 1000px), (min-width: 721px) and (max-width: 1400px) and (min-height: 1200px) {
+  .driving .music { bottom: auto; top: 23px; width: min(368px, calc(100vw - 390px)); } /* beside the pause screen */
+  .toast { left: 20px; transform: none; }
+}
+@media (min-width: 721px) and (max-width: 1050px) and (max-height: 500px) { .driving .music { width: clamp(248px, 50vw - 20vh - 36px, 368px); } } /* its taller states reach down beside the car */
+/* Phones held upright, and other narrow windows: the radio at the top, the driving display
+   at the bottom, and notes between them */
+@media (max-width: 559px), (max-width: 720px) and (min-height: 481px) {
   .screen { left: 16px; top: auto; bottom: 16px; transform: none; width: calc(100vw - 32px); max-height: calc(100vh - 170px); }
   .display { left: 16px; right: 16px; bottom: 16px; width: auto; }
-  .driving .music { left: 16px; right: 16px; bottom: auto; top: 16px; width: auto; }
+  .driving .music { left: 16px; right: 16px; bottom: auto; top: 16px; width: auto; max-width: 440px; max-height: calc(100vh - 300px); margin: 0 auto; overflow-y: auto; }
+  .toast { top: auto; bottom: 204px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; white-space: normal; }
+}
+/* Narrow and short as well: both a little closer to the edges and the driving display lower, so
+   that the whole radio fits above it. A note covers the display for as long as it shows. */
+@media (max-width: 559px) and (max-height: 480px) {
+  .screen { bottom: 8px; max-height: calc(100vh - 185px); }
+  .display { bottom: 8px; padding: 10px 16px; }
+  .display-doing, .display-buttons { margin-top: 6px; }
+  .driving .music { top: 8px; max-height: max(160px, calc(100vh - 160px)); }
+  .toast { bottom: 8px; }
+}
+/* Phones on their side: everything on the left, and the radio on the right from top to bottom if need be */
+@media (min-width: 560px) and (max-width: 720px) and (max-height: 480px) {
+  #interface { --size: 13px; font-size: 13px; }
+  .screen { left: 12px; width: 264px; max-height: calc(100vh - 24px); }
+  .answers label { flex: auto; }
+  .display { left: 12px; bottom: 12px; }
+  .driving .music { right: 15px; bottom: auto; top: 15px; width: min(368px, calc(100vw - 306px)); max-height: calc(100vh - 30px); overflow-y: auto; }
+  .toast { left: 12px; top: 12px; transform: none; width: max-content; max-width: 264px; box-sizing: border-box; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { .driving, .toast { transition: none; } }
