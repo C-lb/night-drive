@@ -35,11 +35,10 @@ export const GAPS = { shortest: 60, longest: 120 };
 // Turns in a row the same way. Six is rare, and only where there are few streets to choose from.
 export const SAME_WAY = { newyork: 6, chongqing: 6 };
 
-// The limits every drive has to keep, with or without traffic.
-export function expectGoodDrive(seen) {
+// What a passenger wants from any drive, through a city or through the country.
+export function expectComfort(seen, sideways) {
   const text = `${seen.style} ${seen.seed} ${JSON.stringify(seen.worst)}`;
   expect(seen.contacts, `contact, ${text}`).toBe(0);
-  expect(seen.red, `red lights, ${text}`).toBe(0);
   expect(seen.stuck, `stuck, ${text}`).toBe(0);
   expect(seen.strayed, `strayed, ${text}`).toBe(0);
   expect(seen.silentChanges, `lane changes without a signal, ${text}`).toBe(0);
@@ -49,17 +48,42 @@ export function expectGoodDrive(seen) {
   expect(seen.emptyBlinks, `blinker for nothing, ${text}`).toBe(0);
   // Harder braking only when something outside the car left no choice, and then no harder than it takes.
   expect(brakingFaults(seen), `braking, ${text}`).toEqual([]);
-  // 8km/h: easing off a little for a short block is all right, slowing down is not.
-  expect(seen.lost * 3.6, `slower before the blinker, ${text}`).toBeLessThan(8);
-  expect(seen.sameWay, `turning the same way, ${text}`).toBeLessThanOrEqual(SAME_WAY[seen.style] ?? 5);
-  expect(seen.sideways, `sideways, ${text}`).toBeLessThan(3);
+  expect(seen.sideways, `sideways, ${text}`).toBeLessThan(sideways);
   expect(seen.over, `over the limit, ${text}`).toBeLessThan(0.2);
   expect(seen.turnFast, `turning too fast, ${text}`).toBeLessThan(0.2);
-  expect(seen.turns.length, `turns, ${text}`).toBeGreaterThan(seen.driving / 105);
   expect(seen.unsignalled, `unsignalled, ${text}`).toBe(0);
   expect(seen.leastNotice, `blinker before slowing, ${text}`).toBeGreaterThan(3 - 0.05);
   expect(seen.slowestOff, `blinker off, ${text}`).toBeLessThan(2);
   expect(seen.blinkerFlicker, `flicker, ${text}`).toBe(0);
+}
+
+// The limits every drive through a city has to keep, with or without traffic.
+export function expectGoodDrive(seen) {
+  const text = `${seen.style} ${seen.seed} ${JSON.stringify(seen.worst)}`;
+  expectComfort(seen, 3);
+  expect(seen.red, `red lights, ${text}`).toBe(0);
+  // 8km/h: easing off a little for a short block is all right, slowing down is not.
+  expect(seen.lost * 3.6, `slower before the blinker, ${text}`).toBeLessThan(8);
+  expect(seen.sameWay, `turning the same way, ${text}`).toBeLessThanOrEqual(SAME_WAY[seen.style] ?? 5);
+  expect(seen.turns.length, `turns, ${text}`).toBeGreaterThan(seen.driving / 105);
   expect(seen.shortestGap, `time between turns, ${text}`).toBeGreaterThan(GAPS.shortest);
   expect(seen.longestGap, `time between turns, ${text}`).toBeLessThan(GAPS.longest);
+}
+
+// The same for a drive through the country: never under 80km/h once it is going, whatever comes.
+// Junctions come every two to four minutes.
+const NEXT_JUNCTION = 270; // seconds
+export function expectGoodTour(seen) {
+  const text = `${seen.style} ${seen.seed} ${JSON.stringify(seen.worst)}`;
+  expectComfort(seen, 2.5);
+  expect(seen.lowest * 3.6, `the slowest, ${text}`).toBeGreaterThan(79.5);
+  expect(seen.stops, `stops, ${text}`).toBeLessThanOrEqual(1); // setting off
+  expect(seen.sideJerk, `leaning over suddenly, ${text}`).toBeLessThan(3);
+  expect(seen.forced, `made others brake hard, ${text}`).toBe(0);
+  expect(seen.steepest, `gradient, ${text}`).toBeLessThan(0.07);
+  expect(seen.turns.length, `turns, ${text}`).toBeGreaterThan(0);
+  expect(Math.max(seen.sinceJunction, ...seen.between), `time between junctions, ${text}`).toBeLessThan(NEXT_JUNCTION);
+  expect(Math.min(...seen.between, Infinity), `time between junctions, ${text}`).toBeGreaterThan(110);
+  // No going round in circles: hardly a road seen twice.
+  expect(seen.again, `roads seen before, ${text}`).toBeLessThanOrEqual(1);
 }

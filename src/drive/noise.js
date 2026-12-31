@@ -38,3 +38,16 @@ export const fbm = (x, z, seed, octaves) => octaveSum(x, z, seed, octaves, n => 
 // Sharp crests where the noise crosses zero. Range [0, 1].
 export const ridged = (x, z, seed, octaves) =>
   octaveSum(x, z, seed, octaves, n => (1 - Math.abs(n)) ** 2);
+
+// Like noise2, but made of slopes instead of heights, so that crests run every way and not
+// mostly along the grid: for anything big enough to be seen from afar. Range about [-1, 1].
+const WAYS = 64, SIN = Float64Array.from({ length: WAYS }, (_, n) => Math.sin(n / WAYS * 2 * Math.PI)), COS = Float64Array.from({ length: WAYS }, (_, n) => Math.cos(n / WAYS * 2 * Math.PI));
+const slope = (ix, iz, seed, dx, dz) => { const n = Math.floor((lattice(ix, iz, seed) + 1) * WAYS / 2) & (WAYS - 1); return SIN[n] * dx + COS[n] * dz; };
+export function slopes2(x, z, seed) {
+  const ix = Math.floor(x), iz = Math.floor(z), dx = x - ix, dz = z - iz, u = fade(dx), v = fade(dz);
+  return 1.7 * lerp(
+    lerp(slope(ix, iz, seed, dx, dz), slope(ix + 1, iz, seed, dx - 1, dz), u),
+    lerp(slope(ix, iz + 1, seed, dx, dz - 1), slope(ix + 1, iz + 1, seed, dx - 1, dz - 1), u),
+    v,
+  );
+}

@@ -23,13 +23,13 @@ export function touching(a, b) {
   return true;
 }
 
-const HARD = 2.5;      // m/s²: braking a passenger minds
-const EMERGENCY = 1.6; // m/s²: steady braking asked for from outside that can end in more than HARD, late as it always starts
+export const HARD = 2.5;      // m/s²: braking a passenger minds
+export const EMERGENCY = 1.6; // m/s²: steady braking asked for from outside that can end in more than HARD, late as it always starts
 const CRAWL = 3;       // m/s
-const JOLT = 3.5;      // m/s³: a change of speed sudden enough to be felt
+export const JOLT = 3.5;      // m/s³: a change of speed sudden enough to be felt
 
 // Metres to the bumper of the nearest car in front, in the lane or just about.
-function aheadOf(state, others) {
+export function aheadOf(state, others) {
   const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
   let gap = Infinity;
   for (const o of others) {
@@ -42,7 +42,7 @@ function aheadOf(state, others) {
 // The steady braking the world asks for now, and what for: a car in front that is
 // slower, or a light that has just changed. A light that has long been red doesn't
 // count, nor does one that could be seen coming.
-function asked(state, others, seg, where, network, now) {
+export function asked(state, others, seg, where, network, now) {
   const sin = Math.sin(state.heading), cos = Math.cos(state.heading), v = state.speed;
   let most = { rate: 0, cause: null };
   for (const o of others) {
