@@ -56,13 +56,13 @@ describe('packing for the graphics card', () => {
   it('has room for the fullest pieces of ten cities', () => {
     // The two fullest of the 18 by 18 blocks in the middle of seeds 1 to 9 and 23
     for (const [seed, i, j] of [[9, 5, 5], [7, 1, 7]]) {
-      const count = run(pack(wholePiece(createCityPlan(seed, 'hongkong'), i, j, look), createPacked(), () => box, look));
+      const count = run(pack(wholePiece(createCityPlan(seed, 'hongkong'), i, j, look), createPacked(look), () => box, look));
       expect(count.lost).toBe(0);
     }
   });
 
   it('leaves out more the further off, but never the big things', () => {
-    const content = wholePiece(plan, 2, 1, look), { steps, boxes } = run(pack(content, createPacked(), () => box, look));
+    const content = wholePiece(plan, 2, 1, look), { steps, boxes } = run(pack(content, createPacked(look), () => box, look));
     expect(steps[0]).toBe(boxes);
     expect(steps).toHaveLength(STEPS.length);
     for (let n = 1; n < steps.length; n++) expect(steps[n]).toBeLessThanOrEqual(steps[n - 1]);

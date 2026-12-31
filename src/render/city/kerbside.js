@@ -19,11 +19,11 @@ export function vending(content, { pick, rng }, frame, s, out, count) {
 }
 
 // A bicycle along +s, or turned. Wheels are rings of short bars.
-function bicycle(content, { pick, rng }, frame, s, out, turn) {
+export function bicycle(content, { pick, rng }, frame, s, out, turn) {
   const [cx, , cz] = frame.at(s, out), yaw = frame.yaw + turn, dx = Math.cos(yaw), dz = -Math.sin(yaw), lean = (rng() - 0.5) * 0.06;
   const at = (a, y) => [cx + dx * a - dz * y * lean, RAISED + y, cz + dz * a + dx * y * lean], colour = pick([0xb9bec2, 0x7a2320, 0x23456e, 0x2c5a48, 0x35383c, 0xc9b98a]);
   content.posts.push({ x: cx, z: cz, yaw, w: 1.6, l: 0.05 });
-  for (const hub of [-0.53, 0.53]) for (let k = 0; k < 9; k++) { const [a, b] = [k, k + 1].map(v => v * Math.PI / 4.5); content.bar(KIND.dark, 0x24262a, at(hub + Math.cos(a) * 0.31, 0.33 + Math.sin(a) * 0.31), at(hub + Math.cos(b) * 0.31, 0.33 + Math.sin(b) * 0.31), 0.035); }
+  for (const hub of [-0.53, 0.53]) for (let k = 0; k < 16; k++) { const [a, b] = [k, k + 1].map(v => v * Math.PI / 8); content.bar(KIND.dark, 0x24262a, at(hub + Math.cos(a) * 0.31, 0.33 + Math.sin(a) * 0.31), at(hub + Math.cos(b) * 0.31, 0.33 + Math.sin(b) * 0.31), 0.03); }
   for (const [a, b] of [[[-0.53, 0.33], [-0.05, 0.3]], [[-0.05, 0.3], [0.42, 0.72]], [[-0.18, 0.82], [-0.05, 0.3]], [[-0.53, 0.33], [-0.16, 0.7]], [[0.53, 0.33], [0.4, 0.98]]]) content.bar(KIND.metal, colour, at(...a), at(...b), 0.035);
   content.box(KIND.dark, 0x1a1512, ...at(-0.2, 0.86), 0.24, 0.06, 0.13, yaw);
   content.box(KIND.metal, 0x8b9092, ...at(0.38, 1), 0.05, 0.03, 0.5, yaw);

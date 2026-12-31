@@ -6,8 +6,10 @@
 
 import { createFrame, KIND, sidesOf } from './content.js';
 import { diceFor } from './dice.js';
+import { inPocket, pocketMood } from './pockets.js';
 import { RAISED } from './streets.js';
 import { archesOf, hasViaduct, viaductDepth } from './viaduct.js';
+import { railRoof, wear } from './wear.js';
 
 const STEEL = 0x55585a, DARK = 0x1b1c1e, CONCRETE = 0x8b8880;
 const COLUMN = 0.5;
@@ -28,8 +30,8 @@ export function* plotsOf(plan, i, j, look, bounds) {
   const line = buildingLine(bounds, pavements(plan, i, j, look)), sides = sidesOf(line), mood = look.districts[bounds.district];
   const names = ['+z', '+x', '-z', '-x'], [cutFrom, cutTo] = look.cornerCut ?? [2, 4];
   // Each corner's plot: how far it runs along the side it ends, and along the one it starts.
-  const corners = names.map(() => {
-    const type = weigh(mood.corners), kind = look.kinds[type], size = () => Math.max(11, Math.min(26, between(kind.width) * 0.6 + between(kind.depth) * 0.5));
+  const corners = names.map(name => {
+    const frame = sides[name], type = weigh((inPocket(plan, i, j, look, name, frame.at(frame.length - 5, 0)) ? pocketMood(mood) : mood).corners), kind = look.kinds[type], size = () => Math.max(11, Math.min(26, between(kind.width) * 0.6 + between(kind.depth) * 0.5));
     return { type, along: size(), next: size(), cut: cutFrom + rng() * (cutTo - cutFrom) };
   });
   for (let n = 0; n < 4; n++) {
@@ -38,7 +40,7 @@ export function* plotsOf(plan, i, j, look, bounds) {
     let s = started.next;
     const last = frame.length - ending.along;
     while (last - s > 0.5) {
-      const type = weigh(mood.kinds), kind = look.kinds[type];
+      const type = weigh(([3, 15].some(d => inPocket(plan, i, j, look, names[n], frame.at(s + d, 0))) ? pocketMood(mood) : mood).kinds), kind = look.kinds[type];
       let w = between(kind.width);
       const left = last - s;
       if (left < w * 1.6 || left - w < 6) w = left > 26 ? left / 2 : left; // no slivers
@@ -135,7 +137,17 @@ function build(plan, look, content, plot, name, district) {
   if (cut) roof(s1 - cut / 2, cut, -depth, -cut, lower);
   if (podium) roof(mid - cut / 2, width - setback - cut, -depth, -setback, upTo);
   if (over) arcade(content, frame, s0, s1, over, ground);
-  roofTop(content, d, frame, s0 + 1, s1 - 1 - cut, depth, upTo + base, kind, over);
+  const attic = kind.attic && !podium && !corner && width > 5 && diceFor(plan, `attic/${name}`), high = attic && attic.chance(kind.attic) ? kind.floor * attic.whole([1, 2]) : 0;
+  if (high) {
+    // A top that stands back from the street, as wide as the law allowed or less
+    const back = 3.6 + attic.rng() * 1.6, a = s0 + attic.rng() * width * 0.25, b = s1 - attic.rng() * width * 0.25;
+    mainWall(frame, a, b, over - back, upTo, upTo + high);
+    for (const [s, turned] of [[a, -1], [b, 1]]) { const from = turned < 0 ? -depth : over - back; mainWall(createFrame(...flat(frame.at(s, from)), frame.yaw + turned * Math.PI / 2, depth + over - back), 0, depth + over - back, 0, upTo, upTo + high, { blank: true }); }
+    mainWall(rear(frame, s1, depth), s1 - b, s1 - a, 0, upTo, upTo + high, { blank: true });
+    roof((a + b) / 2, b - a, -depth, over - back, upTo + high);
+    if (b - a > 3) roofTop(content, d, frame, a + 0.3, b - 0.3, depth - 4, upTo + high + base, kind, over - 4);
+  } else roofTop(content, d, frame, s0 + 1, s1 - 1 - cut, depth, upTo + base, kind, over);
+  if (kind.railed && !kind.gable && !podium && !corner && diceFor(plan, `rail/${name}`).chance(kind.railed)) railRoof(content, frame, s0, s1, over, upTo + base + 0.9);
   if (kind.gable) gable(content, d, frame, s0, s1 - cut, over, depth, upTo + base, tint);
   else if (!podium || rng() < 0.5) parapet(content, frame, s0, s1 - cut, over, lower + base, tint);
   if (look.beacons && upTo > look.beacons) for (const [a, back] of [[s0 + 0.8, 1], [s1 - cut - 0.8, 1], [s0 + 0.8, depth - 1], [s1 - 0.8, depth - 1]]) {
@@ -157,9 +169,11 @@ function build(plan, look, content, plot, name, district) {
     if (front.to - front.from < 1) continue;
     const span = { ...outline, frame: front.frame, from: front.from, to: front.to, out, bottom: base + ground, top: base + lower, corner: !!corner };
     if (!front.cut) dress(content, d, span);
+    else if (span.units) dress(content, diceFor(plan, `cut/${name}`), { ...span, laundry: 0, pipes: 0, ledges: 0, cages: span.cages * 0.5 });
+    const relief = wear(content, diceFor(plan, `wear/${name}/${sites.length}`), { ...span, cut: !!front.cut }, kind);
     if (podium && kind.edgeLight && chance(kind.edgeLight)) edgeLights(content, d, front.frame, front.from + setback, front.to - setback, -setback, base + lower, base + upTo, look);
     sites.push({
-      ...span, district, side: front.side, sides: front.sides, cut: !!front.cut, height: base + upTo, over, canopy: 0, type, lobby: !!kind.lobby, canopyShare: stairs ? 0 : kind.canopy, ...(stairs ? { stairs } : {}),
+      ...span, district, side: front.side, sides: front.sides, cut: !!front.cut, height: base + upTo, over, canopy: 0, type, lobby: !!kind.lobby, canopyShare: stairs ? 0 : kind.canopy, relief, ...(stairs ? { stairs } : {}),
     });
   }
   if (!corner && kind.scaffold && chance(kind.scaffold)) scaffold(content, d, frame, s0, s1, over, base, Math.min(lower, 26));

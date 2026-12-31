@@ -3,6 +3,7 @@
 
 import { KIND, sidesOf } from './content.js';
 import { diceFor } from './dice.js';
+import { atDoor } from './frontage.js';
 import { clutter, kerbThings } from './kerbside.js';
 import { hasRailway } from './overhead.js';
 import { hasPoles, houseLines, polesAndCables, polesBeside } from './poles.js';
@@ -294,7 +295,7 @@ function outsideShops({ rng, chance, pick }, content, sites, mood) {
     if (lobby) continue;
     for (let s = from + 0.8; s < to - 0.8; s += 1.3 + rng() * 2.4) {
       if (!chance(mood.clutter)) continue;
-      const [ox, , oz] = frame.at(s, 0.5);
+      const [ox, , oz] = frame.at(s, 0.5), before = content.boxes.length;
       content.on(ox, oz, () => {
       const put = (kind, colour, side, reach, y, sx, sy, sz, turn = 0) => {
         const [x, , z] = frame.at(s + side, reach);
@@ -314,6 +315,7 @@ function outsideShops({ rng, chance, pick }, content, sites, mood) {
       } else {
         put(KIND.canvas, pick([0x2f6a4a, 0x3a5a8a]), 0, 0.6, 0.75, 1.3, 1.5, 0.85); // a folded stall under its sheet
       }
+      if (content.boxes.slice(before).some(box => atDoor(content.shops, box))) content.boxes.length = before;
       });
     }
   }

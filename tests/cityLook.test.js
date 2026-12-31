@@ -177,7 +177,7 @@ describe('the city as a whole', () => {
   it('has every district and what makes each one itself', () => {
     const all = [1, 2, 3].flatMap(seed => {
       const plan = createCityPlan(seed, 'hongkong');
-      return Array.from({ length: 49 }, (_, n) => wholePiece(plan, (n % 7) * 3, Math.floor(n / 7) * 3, look));
+      return Array.from({ length: 49 }, (_, n) => wholePiece(plan, (n % 7) * 3, Math.floor(n / 7) * 3, { ...look, pockets: null })); // the pockets of neon are in cityNeon.test.js
     });
     const of = name => all.filter(c => c.bounds.district === name);
     const mean = (list, measure) => list.reduce((sum, c) => sum + measure(c), 0) / list.length;

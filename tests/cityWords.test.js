@@ -58,8 +58,8 @@ it.each(LOOKS)('has over a hundred different boards, no two alike, in %s', name 
   expect(new Set(look.signs.shops.map(s => s.text)).size).toBe(look.signs.shops.length);
 });
 
-it.each(LOOKS)('keeps the low streets quiet in %s', name => {
-  const plan = createCityPlan(1, name), look = lookOf(name), light = { neon: [], lowrise: [] };
+it.each(LOOKS)('keeps the low streets quiet outside the pockets of neon in %s', name => {
+  const plan = createCityPlan(1, name), look = { ...lookOf(name), pockets: null }, light = { neon: [], lowrise: [] };
   for (let i = -12; i < 12; i++) for (let j = -12; j < 12; j += 2) {
     const { district } = plan.block(i, j);
     if (light[district] && light[district].length < 8) light[district].push(wholePiece(plan, i, j, look).signs.reduce((s, x) => s + x.w * x.h * x.power, 0));

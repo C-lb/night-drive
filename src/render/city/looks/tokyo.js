@@ -14,6 +14,7 @@ const zakkyo = {
   floors: [4, 9], floor: 3.2, bay: 3, width: [5.2, 8.6], depth: [12, 16], ground: 4.1,
   faces: ['zakkyo', 'tiled'], tints: [...TILE, 0x8c7f78, 0x7d8a8c, 0xa89a88, 0x5d6468, 0xc2b6a4], grime: [0.1, 0.6], lit: [0.45, 0.8],
   ledges: 0, ledge: [0.05, 0.1], units: 0.16, cages: 0, pipes: 1, laundry: 0, overhang: 0, canopy: 0.12, scaffold: 0, roof: 'plant', outsideStairs: 0.34, rim: 0.05,
+  changed: 0.16, piers: 0.7, ducts: 0.3, wiring: 0.6, hoods: 0.08, railed: 0.45, attic: 0.3,
 };
 
 export const tokyo = {
@@ -70,10 +71,11 @@ export const tokyo = {
   homes: true,
   // What the box shader draws for this look alone (boxExtras.js)
   boxes: ['screen', 'vending', 'lantern', 'noren', 'brick', 'arch', 'train', 'beacon', 'glow', 'tile', 'bush'],
-  room: { boxes: 8400, signs: 520, walls: 480 },
+  room: { boxes: 12000, signs: 600, walls: 540 },
   cornerCut: [3.5, 6.5],
   beacons: 55,                       // metres above which roofs carry red lamps
   awnings: 0.16,
+  recessed: 0.3,                     // share of shops that stand back under the floors above
 
   // The first five are homes and small offices, let one window at a time.
   faces: ['zakkyo', 'tiled', 'mansion', 'house', 'aparto', 'glazed', 'ribbon', 'grid', 'curtain', 'party'],
@@ -104,38 +106,41 @@ export const tokyo = {
   },
   screens: { on: ['commercial', 'zakkyo'], cut: 0.85, flat: 0.4, power: 3.4 },
 
+  // Where bars and small signs run along quieter streets (pockets.js)
+  pockets: { every: 140, length: [84, 122] },
+
   kinds: {
     zakkyo,
     lowZakkyo: { ...zakkyo, floors: [2, 5], outsideStairs: 0.25, lit: [0.35, 0.65] },
     commercial: {
       floors: [6, 11], floor: 3.8, bay: 3.6, width: [13, 22], depth: [14, 18], ground: 5,
       faces: ['glazed', 'grid', 'glazed'], tints: [...PALE, ...GLASS], grime: [0, 0.25], lit: [0.85, 1],
-      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.35, scaffold: 0, roof: 'plant', rim: 0.25,
+      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.35, scaffold: 0, roof: 'plant', rim: 0.25, changed: 0.12, piers: 0.8, railed: 0.3, attic: 0.2,
     },
     mansion: {
       floors: [7, 13], floor: 3, bay: 3.4, width: [11, 19], depth: [13, 17], ground: 4,
       faces: ['mansion'], tints: [...PALE, ...TILE], grime: [0.05, 0.4], lit: [0.35, 0.65],
-      ledges: 1, ledge: [0.5, 0.9], units: 0, cages: 0, pipes: 1, laundry: 0, overhang: 0, canopy: 0.2, scaffold: 0, roof: 'plant', rim: 0,
+      ledges: 1, ledge: [0.5, 0.9], units: 0, cages: 0, pipes: 1, laundry: 0, overhang: 0, canopy: 0.2, scaffold: 0, roof: 'plant', rim: 0, changed: 0.05, balconies: 0.85, railed: 0.4, attic: 0.25,
     },
     office: {
       floors: [20, 40], floor: 4, bay: 1.8, width: [26, 40], depth: [18, 23], ground: 7.5, podium: [1, 3],
       faces: ['curtain', 'ribbon', 'curtain'], tints: [...GLASS, 0x9aa0a2], grime: [0, 0.08], lit: [0.45, 0.85],
-      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.5, scaffold: 0, roof: 'crown', edgeLight: 0, rim: 0, lobby: true,
+      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.5, scaffold: 0, roof: 'crown', fins: true, changed: 0.03, edgeLight: 0, rim: 0, lobby: true,
     },
     midOffice: {
       floors: [8, 13], floor: 3.7, bay: 3, width: [14, 24], depth: [15, 19], ground: 5,
       faces: ['ribbon', 'grid', 'curtain'], tints: [...PALE, ...GLASS], grime: [0, 0.25], lit: [0.35, 0.75],
-      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.4, scaffold: 0, roof: 'plant', rim: 0,
+      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.4, scaffold: 0, roof: 'plant', rim: 0, changed: 0.12, piers: 0.8, railed: 0.3, attic: 0.3,
     },
     house: {
       floors: [1, 2], floor: 2.9, bay: 3.2, width: [6.2, 9.5], depth: [9, 12], ground: 3.05,
       faces: ['house'], tints: SIDING, grime: [0.1, 0.55], lit: [0.35, 0.7],
-      ledges: 0, ledge: [0.1, 0.2], units: 0.14, cages: 0, pipes: 1, laundry: 0, overhang: 0, canopy: 0, scaffold: 0, gable: true,
+      ledges: 0, ledge: [0.1, 0.2], units: 0.14, cages: 0, pipes: 1, laundry: 0, overhang: 0, canopy: 0, scaffold: 0, gable: true, hoods: 0.45, wiring: 0.4,
     },
     aparto: {
       floors: [1, 2], floor: 2.9, bay: 3.6, width: [11, 17], depth: [9, 12], ground: 3.05,
       faces: ['aparto', 'mansion'], tints: SIDING, grime: [0.2, 0.6], lit: [0.35, 0.7],
-      ledges: 1, ledge: [0.6, 0.9], units: 0.1, cages: 0, pipes: 2, laundry: 0, overhang: 0, canopy: 0, scaffold: 0, roof: 'plant',
+      ledges: 1, ledge: [0.6, 0.9], units: 0.1, cages: 0, pipes: 2, laundry: 0, overhang: 0, canopy: 0, scaffold: 0, roof: 'plant', changed: 0.08, balconies: 0.8, wiring: 0.5, hoods: 0.2,
     },
     lot: { lot: true, width: [8, 13.5], depth: [11, 12] },
   },
@@ -153,6 +158,7 @@ export const tokyo = {
       kinds: { office: 6, midOffice: 2 }, corners: { office: 1 },
       behind: { count: [0, 1], kinds: { office: 1 } },
       signs: { blades: [-3, 1], wall: 0.12, roof: 0.06, reach: 0.3, neon: 0, stack: 0.05, tall: 0.6 },
+      pocket: { kinds: { zakkyo: 7, commercial: 2, midOffice: 1 }, corners: { commercial: 1 }, open: 0.92, trees: 0.1, screens: 0.5, signs: { blades: [1, 5], wall: 0.7, roof: 0.6, reach: 0.7, neon: 0.9, shopTubes: 0.65, stackTubes: 0.65, stack: 0.93, tall: 0.75, strength: 1.1 } },
       open: 0.7, trees: 0.45, row: 9,
       things: { hedge: 4, bollards: 2, cabinet: 1, post: 0.3, bicycles: 0.5 },
       clutter: { machines: 0.08, pots: 0.1 },
@@ -161,6 +167,8 @@ export const tokyo = {
       kinds: { house: 8, aparto: 2.4, lowZakkyo: 2.2, lot: 1.1 }, corners: { lowZakkyo: 3, aparto: 1 },
       behind: { count: [0, 0], kinds: { mansion: 1 }, yard: { house: 7, aparto: 1 } },
       signs: { blades: [-2, 1], wall: 0.05, roof: 0, reach: 0.12, neon: 0.05, strength: 0.65, stack: 0.22, tall: 0.6 },
+      // Snack bars: low houses, small signs
+      pocket: { kinds: { lowZakkyo: 7, house: 2, aparto: 0.6 }, homes: 0.12, open: 0.85, signs: { blades: [1, 5], wall: 0.6, roof: 0.3, reach: 0.5, neon: 0.9, shopTubes: 0.6, stackTubes: 0.75, stack: 0.93, tall: 0.6, strength: 1.1 } },
       homes: 0.56, open: 0.72, trees: 0.12, lamps: 1,
       things: { cabinet: 1, bicycles: 1.4, post: 0.6, cones: 0.8, hedge: 0.8 },
       clutter: { machines: 0.4, pots: 0.62, crates: 0.1, bikes: 0.34, cones: 0.07 },
@@ -169,6 +177,7 @@ export const tokyo = {
       kinds: { zakkyo: 5, lowZakkyo: 3, mansion: 3, midOffice: 1, lot: 0.4 }, corners: { commercial: 1, mansion: 1 },
       behind: { count: [1, 2], kinds: { mansion: 1 }, yard: { house: 2, lowZakkyo: 1 } },
       signs: { blades: [-1, 1], wall: 0.2, roof: 0.15, reach: 0.25, neon: 0.1, stack: 0.55, tall: 0.7 },
+      pocket: { kinds: { zakkyo: 6, lowZakkyo: 4, mansion: 1 }, open: 0.92, signs: { blades: [1, 5], wall: 0.7, roof: 0.6, reach: 0.7, neon: 0.85, shopTubes: 0.55, stackTubes: 0.65, stack: 0.93, tall: 0.75, strength: 1.2 } },
       screens: 0.3, open: 0.85, trees: 0.06, lamps: 0.9,
       things: { bicycles: 4, bollards: 1, cabinet: 2, cones: 1, post: 0.3 },
       clutter: { machines: 0.24, pots: 0.2, crates: 0.4, bikes: 0.25, cones: 0.08 },
@@ -177,7 +186,11 @@ export const tokyo = {
 
   overhead: {
     // An expressway on single legs, over one avenue in every three
-    railway: { road: true, one: 3, deck: 8.4, width: 17, every: 26, wash: 0xb8ffe0 },
+    railway: {
+      road: true, one: 3, deck: 8.4, width: 17, every: 26, wash: 0xb8ffe0,
+      // Neon that shows from below it (underRailway.js)
+      under: { quiet: { low: [0, 1], legs: 0.2, beams: 0.2, shopTubes: 0.2, open: 0.6 }, lively: { low: [0, 1], legs: 0.45, beams: 0.5, shopTubes: 0.45, open: 0.9 } },
+    },
     viaduct: { districts: ['elevated'], width: 9.4 },
     footbridge: { share: 0.12, on: 'avenue', deck: 6, width: 3 },
   },

@@ -2,7 +2,7 @@
 // traffic lights, trees, and steam from the drains.
 
 import { DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry } from 'three/webgpu';
-import { Fn, abs, attribute, cameraPosition, float, fract, mix, normalize, positionWorld, select, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
+import { Discard, Fn, abs, attribute, cameraPosition, float, fract, mix, normalize, positionWorld, select, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
 import { makeRng } from '../../drive/rng.js';
 import { CARS } from './furniture.js';
 import { falling, flat, leaning, lin, turn } from '../shading.js';
@@ -12,7 +12,7 @@ const local = attribute('position', 'vec3'), a = attribute('a', 'vec4'), b = att
 
 const UPRIGHT = [0, 0];
 
-function pool(name, base, material, room, more = {}) {
+export function pool(name, base, material, room, more = {}) {
   const geometry = new InstancedBufferGeometry(), lists = { a: instanced(room, 4), b: instanced(room, 4), ...more };
   geometry.index = base.index;
   for (const [key, value] of Object.entries(base.attributes)) geometry.setAttribute(key, value);
@@ -46,9 +46,15 @@ export function createSignals(shading, room = 1500) {
   return pool('traffic lights', new PlaneGeometry(1, 1), shading.material('traffic lights', { position: turn(vec3(local.xy.mul(b.x), 0), a.w, float(0)).add(a.xyz), shade, share: flat(b.w) }), room);
 }
 
-function treeShape() {
-  const rng = makeRng('tree'), position = [], normal = [], leaf = [];
-  const tri = (p, q, r, n, kind) => { position.push(...p, ...q, ...r); for (let k = 0; k < 3; k++) { normal.push(...n); leaf.push(kind); } };
+const CLOSE = 42, BLEND = 8; // metres from the eye within which a tree has leaves and not just cards, and over which it changes
+
+// How much of a tree this far off is drawn with leaves; the rest of its pixels are cards
+export const leavesAt = far => Math.max(0, Math.min(1, (CLOSE + BLEND / 2 - far) / BLEND));
+
+// `every`: how many of the cards of leaves to leave out but one
+function treeShape(every = 1) {
+  const rng = makeRng('tree'), position = [], normal = [], leaf = [], card = [];
+  const tri = (p, q, r, n, kind, on = [0, 0, 0, 0, 0, 0]) => { position.push(...p, ...q, ...r); card.push(...on); for (let k = 0; k < 3; k++) { normal.push(...n); leaf.push(kind); } };
   const limb = (from, to, w0, w1) => {
     for (let k = 0; k < 6; k++) {
       const [p, q] = [k, k + 1].map(v => v * Math.PI / 3), at = (o, w, angle) => [o[0] + Math.cos(angle) * w, o[1], o[2] + Math.sin(angle) * w], n = [Math.cos((p + q) / 2), 0, Math.sin((p + q) / 2)];
@@ -60,31 +66,62 @@ function treeShape() {
   limb([0, 0, 0], [0.05, 2.7, 0.02], 0.13, 0.09);
   const crowns = [[0, 4.6, 0, 1.5]];
   for (let n = 0; n < 6; n++) { const angle = n / 6 * 6.283 + rng(), out = 0.8 + rng() * 0.7, c = [Math.cos(angle) * out, 3.6 + rng() * 1.5, Math.sin(angle) * out, 0.85 + rng() * 0.45]; crowns.push(c); limb([0.05, 2.5, 0.02], [c[0] * 0.7, c[1] - 0.3, c[2] * 0.7], 0.06, 0.025); }
-  for (const [cx, cy, cz, r] of crowns) for (let n = 0; n < 300; n++) {
+  for (const [cx, cy, cz, r] of crowns) for (let n = 0; n < 360; n++) {
     const z = rng() * 2 - 1, angle = rng() * 6.283, s = Math.sqrt(1 - z * z), out = r * (0.55 + 0.45 * Math.sqrt(rng())), d = [Math.cos(angle) * s, z, Math.sin(angle) * s], c = [cx + d[0] * out, cy + d[1] * out * 0.8, cz + d[2] * out];
-    const size = 0.075 + rng() * 0.075, ua = rng() * 6.283, U = [Math.cos(ua) * size, (rng() - 0.5) * size, Math.sin(ua) * size], V = [-Math.sin(ua) * size * 0.5, (rng() - 0.3) * size, Math.cos(ua) * size * 0.5];
+    const size = (0.11 + rng() * 0.09) * Math.sqrt(every) * (every > 1 ? 0.8 : 1), ua = rng() * 6.283, U = [Math.cos(ua) * size, (rng() - 0.5) * size, Math.sin(ua) * size], V = [-Math.sin(ua) * size * 0.7, (rng() - 0.3) * size * 1.2, Math.cos(ua) * size * 0.7];
     const A = c.map((v, k) => v - U[k]), B = c.map((v, k) => v + V[k]), C = c.map((v, k) => v + U[k]), D = c.map((v, k) => v - V[k]), kind = 0.3 + rng() * 0.7;
-    tri(A, B, C, d, kind);
-    tri(A, C, D, d, kind);
+    if (n % every) continue;
+    tri(A, B, C, d, kind, [-1, 0, 0, 1, 1, 0]);
+    tri(A, C, D, d, kind, [-1, 0, 1, 0, 0, -1]);
   }
   const g = new InstancedBufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(position, 3));
   g.setAttribute('normal', new Float32BufferAttribute(normal, 3));
   g.setAttribute('leaf', new Float32BufferAttribute(leaf, 1));
+  g.setAttribute('card', new Float32BufferAttribute(card, 2)); // each is a twig with some leaves
   return g;
 }
 
-// a: place and yaw. b: size, seed
-export function createTrees(shading, room = 260) {
-  const { lightOn, lightAt } = shading, leaf = flat(attribute('leaf', 'float')), facing = attribute('normal', 'vec3');
+// a: place and yaw. b: size, seed, share with leaves. Each pixel is of the one kind or the other,
+// so that a tree has no holes while it changes.
+function treePool(shading, name, near, room) {
+  const { lightOn, lightAt, grain } = shading, leaf = flat(attribute('leaf', 'float')), facing = attribute('normal', 'vec3');
   const shade = Fn(() => {
     const p = positionWorld, n = normalize(varying(turn(facing, a.w, float(0)))), under = lightAt(p.sub(vec3(0, 1.6, 0)));
-    const green = mix(lin(0x1c3016), lin(0x4c6a2c), leaf.mul(flat(b.y).mul(0.4).add(0.6)));
-    return select(leaf.lessThan(0.1), lin(0x4a3a2c).mul(lightOn(p, n)), green.mul(lightOn(p, n).mul(0.7).add(under.mul(0.5))));
+    const tone = float(0.85).toVar(), leafy = grain.lessThan(flat(b.z));
+    Discard(near ? leafy.not() : leafy);
+    if (near) { // leaves round the middle of a card, and nothing between them
+      const on = varying(attribute('card', 'vec2')), way = on.y.atan(on.x), out = on.length(), tip = abs(sin(way.mul(2.5).add(leaf.mul(40)))).pow(0.8).mul(0.62).add(sin(way.mul(3).add(leaf.mul(90))).mul(0.12)).add(0.2);
+      Discard(leaf.greaterThan(0.1).and(out.greaterThan(tip)));
+      tone.assign(smoothstep(0, 0.5, out).mul(0.5).add(0.6));
+    }
+    const green = mix(lin(0x1a2c15), lin(0x4c6a2c), leaf.mul(flat(b.y).mul(0.4).add(0.6))).mul(tone);
+    const through = under.mul(vec3(1.25, 1.1, 0.5)).mul(0.42); // a leaf lets some of the light through, yellower than it is
+    return select(leaf.lessThan(0.1), lin(0x4a3a2c).mul(lightOn(p, n)), green.mul(lightOn(p, n).mul(0.6).add(under.mul(0.35)).add(through)));
   });
-  const place = turn(local.mul(b.x), a.w, float(0)).add(a.xyz), p = pool('trees', treeShape(), shading.material('trees', { position: place, shade, side: DoubleSide, share: flat(b.w) }), room), casting = shading.caster(place);
+  const place = turn(local.mul(b.x), a.w, float(0)).add(a.xyz);
+  return { ...pool(name, treeShape(near ? 1 : 3), shading.material(name, { position: place, shade, side: DoubleSide, share: flat(b.w) }), room), place };
+}
+
+// Two lists, as many leaves on every tree in sight would cost more than all the rest
+export function createTrees(shading, room = 260) {
+  const near = treePool(shading, 'trees', true, 60), far = treePool(shading, 'far trees', false, room), casting = shading.caster(near.place);
   casting.side = DoubleSide;
-  return { ...p, caster: Object.assign(new Mesh(p.geometry, casting), { name: 'trees shadow', frustumCulled: false }), dispose() { p.dispose(); casting.dispose(); } };
+  return {
+    meshes: [near.mesh, far.mesh], caster: Object.assign(new Mesh(near.geometry, casting), { name: 'trees shadow', frustumCulled: false }),
+    // trees: [{x, y, z, yaw, size, share}], and the eye they are seen from
+    set(trees, eye) {
+      const lists = [[], []];
+      for (const t of trees) {
+        const leaves = lists[0].length < near.room ? leavesAt(Math.hypot(t.x - eye.x, t.z - eye.z)) : 0, item = [[t.x, 0.15 + (t.y ?? 0), t.z, t.yaw], [t.size, Math.abs(Math.sin(t.yaw * 57)), leaves, t.share]];
+        if (leaves > 0) lists[0].push(item);
+        if (leaves < 1) lists[1].push(item);
+      }
+      near.set(lists[0]);
+      far.set(lists[1]);
+    },
+    dispose() { near.dispose(); far.dispose(); casting.dispose(); },
+  };
 }
 
 // a: place and seed. Soft puffs that rise, spread and drift off, lit by what is near.

@@ -160,7 +160,7 @@ async function start() {
     if (stage.fit()) still = 0;
     if (paused && still++ > STILL) return; // the picture stays as it is
     if (flying) flight.step(moved);
-    stage.draw({ state: session.state, cars: session.cars, time: session.time, alpha, dt, moved, spot: eyeOf(), flying });
+    stage.draw({ state: session.state, cars: session.cars, streets: session.streets, time: session.time, alpha, dt, moved, spot: eyeOf(), flying });
   }
 
   const fill = () => finish(stage.city.fill(eyeOf() ?? session.state), share => panel.say(`Building streets, ${percent(share)}`));

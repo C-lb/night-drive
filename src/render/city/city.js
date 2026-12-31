@@ -19,9 +19,12 @@ import { createShopMaterial } from './shopMaterial.js';
 import { paintSigns } from './signAtlas.js';
 import { beatOf, CHANNELS, createFollower } from './signLife.js';
 import { createSignMaterial } from './signMaterial.js';
+import { RAISED } from './streets.js';
+import { lifeRound } from './people.js';
 import { createStream } from './stream.js';
 import { createCarShadows, createContacts, createSignals, createSteam, createTrees } from './things.js';
 import { createVehicles } from './vehicles.js';
+import { createFarLamps, createWalkers } from './walkers.js';
 import { createWallMaterial } from './wallMaterial.js';
 import { turn } from '../shading.js';
 import { SHADOW_LAYER } from '../lampShadow.js';
@@ -30,6 +33,7 @@ import { GROUND_LAYER } from '../mirror.js';
 export const SLOTS = 72;
 const FADE = 0.9;            // seconds for a piece to come out of the haze
 const NEAR = 260;            // metres, for cars, trees and traffic lights
+const WALKING = 170;         // metres that people are drawn within
 const CASTING = 26;          // metres from the car that things cast shadows within
 const sizeOf = key => (key === 'lie' ? 2 : 3); // numbers for each corner of the ground
 const BYTES = ['dress', 'tint', 'first', 'second', 'third'];
@@ -68,12 +72,12 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
   };
   const group = new Group(), bases = { walls: wall(), shops: wall(), boxes: new BoxGeometry(1, 1, 1), signs: new BoxGeometry(1, 1, 1) };
   group.name = 'city';
-  const vehicles = createVehicles(shading, look.vehicles), signals = createSignals(shading), trees = createTrees(shading), steam = createSteam(shading), carShadows = createCarShadows(shading), feet = createContacts(shading);
+  const vehicles = createVehicles(shading, look.vehicles), signals = createSignals(shading), trees = createTrees(shading), steam = createSteam(shading), carShadows = createCarShadows(shading), feet = createContacts(shading), walkers = createWalkers(shading), under = createContacts(shading, walkers.room), distant = createFarLamps(shading);
   const loose = new Group();
   const casters = [...vehicles.casters, trees.caster], casting = shading.caster(boxPlace());
   for (const mesh of casters) mesh.layers.set(SHADOW_LAYER);
-  loose.add(...vehicles.meshes, signals.mesh, trees.mesh, steam.mesh, carShadows.mesh, feet.mesh, ...casters);
-  for (const { mesh } of [carShadows, feet]) mesh.layers.set(GROUND_LAYER);
+  loose.add(...vehicles.meshes, signals.mesh, ...trees.meshes, steam.mesh, carShadows.mesh, feet.mesh, walkers.mesh, under.mesh, distant.mesh, ...casters);
+  for (const { mesh } of [carShadows, feet, under]) mesh.layers.set(GROUND_LAYER);
   steam.mesh.layers.set(GROUND_LAYER); // no use in the reflection
   group.add(loose);
   let origin = { x: 0, z: 0 }, changed = true, others = [], time = 0, lastLights = -1;
@@ -166,10 +170,12 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
   function gather() {
     const near = [...stream.shown.values()].map(({ made }) => ({ made, far: Math.hypot(Math.max(made.x - eye.x, eye.x - made.x - made.bounds.x1, 0), Math.max(made.z - eye.z, eye.z - made.z - made.bounds.z1, 0)) })).filter(p => p.far < NEAR).sort((p, q) => p.far - q.far);
     const from = (pick, within = NEAR) => near.filter(p => p.far < within).flatMap(({ made }) => made[pick].map(t => ({ ...t, x: t.x + made.x - origin.x, z: t.z + made.z - origin.z, share: made.slot.appear })));
+    persons = from('people', WALKING);
     parked = from('cars');
     lamps = from('lamps');
     street = from('street', 60);
-    trees.set(from('planted').map(t => [[t.x, 0.15 + (t.y ?? 0), t.z, t.yaw], [t.size, Math.abs(Math.sin(t.yaw * 57)), 0, t.share]]));
+    planted = from('planted');
+    treesAt = null;
     feet.set(from('standing', 45).map(({ x, y, z, yaw, w, l, dark, share }) => [[x, 0.17 + y, z, yaw], [w, l, dark, share]]));
     roofs = from('roofs', 45);
     shelteredAt = null;
@@ -177,7 +183,22 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
     changed = false;
     lastLights = -1;
   }
-  let parked = [], lamps = [], street = [], roofs = [], shelteredAt = null;
+  let planted = [], treesAt = null, persons = [], streets = 'empty', parked = [], lamps = [], street = [], roofs = [], shelteredAt = null;
+
+  function showTrees() {
+    if (treesAt && Math.hypot(eye.x - treesAt.x, eye.z - treesAt.z) < 0.5) return;
+    treesAt = { x: eye.x, z: eye.z };
+    trees.set(planted, { x: eye.x - origin.x, z: eye.z - origin.z });
+  }
+
+  // People and lamps far off, or none
+  function showLife() {
+    const { people: at, lamps: far } = lifeRound(streets, plan, persons, eye, time);
+    const high = (x, z) => heightAt(x + origin.x, z + origin.z);
+    walkers.set(at.map(p => [[p.x, RAISED + high(p.x, p.z), p.z, p.yaw], [p.size, p.seed, p.gone, p.share]]));
+    under.set(at.map(p => [[p.x, RAISED + 0.02 + high(p.x, p.z), p.z, p.yaw], [0.42, 0.4, 0.6, p.share]]));
+    distant.set(far.map(l => [[l.x - origin.x, l.y + heightAt(l.x, l.z), l.z - origin.z, l.share], [1.5, l.red ? 1 : 0, 0, 0]]));
+  }
 
   // The roofs and decks nearest to the eye, for the rain to stop at
   function shelter() {
@@ -218,6 +239,8 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
       for (const slot of slots) if (slot.made && slot.appear < 1) { slot.appear = Math.min(1, slot.appear + dt / FADE); changed = true; }
       if (changed) gather();
       showLights();
+      showTrees();
+      showLife();
       for (let n = 0; n < CHANNELS; n++) beats[n] = beatOf(n, time);
       follower.follow([...stream.shown.values()].map(p => p.made.shining), eye);
       shelter();
@@ -228,6 +251,8 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
     },
     // Cars that drive: [{x, y, z, yaw, kind, seed, lights, lean}]
     setCars(cars) { others = cars; },
+    // 'light' or 'empty': whether there is anybody out (people.js)
+    setStreets(value) { streets = value; },
     // Leaves out the small boxes of pieces far from the eye, more of them in the reflection
     trim(camera, share) {
       for (const { made, node, meshes, count, appear } of slots) {
@@ -253,7 +278,7 @@ export function createCity({ renderer, plan, network, look, shading, light, pict
     },
     dispose() {
       stream.clear();
-      for (const thing of [vehicles, signals, trees, steam, carShadows, feet]) thing.dispose();
+      for (const thing of [vehicles, signals, trees, steam, carShadows, feet, walkers, under, distant]) thing.dispose();
       for (const picture of [pictures.facades, pictures.interiors, pictures.boards, pictures.words, pictures.road.stones, pictures.road.mendings]) (picture.texture ?? picture).dispose();
       casting.dispose();
       for (const { meshes } of slots) for (const { geometry } of Object.values(meshes)) geometry.dispose();

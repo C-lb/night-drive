@@ -64,13 +64,15 @@ export function createStage({ renderer, plan, look, pictures, quality, fixedScal
     // Call before each step of the loop.
     remember(state, cars) { Object.assign(old, state); traffic.remember(cars); },
     // spot: where the camera is instead of behind the car, and `flying`, that there is no car.
+    // streets: 'light' or 'empty', which has nobody in it.
     // dt: seconds since the last frame, and `moved` the same in the drive's own time.
-    draw({ state, cars, time, alpha, dt, moved, spot = null, flying = false }) {
+    draw({ state, cars, streets = 'empty', time, alpha, dt, moved, spot = null, flying = false }) {
       const now = performance.now();
       fit();
       between(state, alpha);
       const scale = fixedScale ?? scaler.sample(dt * 1000, now), eye = spot ? { x: spot.x, z: spot.z, heading: spot.heading ?? 0 } : pose;
       city.setCars(traffic.draw(cars, { alpha, eye, time }));
+      city.setStreets(streets);
       const shift = city.update(eye, Math.min(dt, 0.1), time, BUDGET);
       if (shift) { post.shift(shift); model.shift(shift); around.shift(shift); lamp.shift(shift); }
       const { origin } = city, sin = Math.sin(pose.heading), cos = Math.cos(pose.heading);

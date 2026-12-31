@@ -23,9 +23,17 @@ export function createShopMaterial(shading, interiors) {
     const bays = max(floor(size.x.div(3.4).add(0.5)), 1), bay = size.x.div(bays), over = at.y.sub(4.3), rise = size.y.sub(4.3), aside = abs(fract(at.x.div(bay)).sub(0.5)).mul(bay), edge1 = bay.mul(0.5).sub(aside).sub(0.42), edge2 = min(over.sub(0.35), rise.sub(over).sub(0.6)), sunk = min(edge1, edge2);
     const relief = mix(mix(1.25, 0.35, step(0, sunk).mul(falling(0.05, 0.16, sunk))), mix(0.8, 0.62, smoothstep(0, 0.9, rise.sub(over).sub(0.6))), step(0.16, sunk)).mul(mix(1, 0.5, falling(0.02, 0.07, abs(rise.sub(over).sub(0.4)))));
     wall.mulAssign(mix(1, relief, step(0, over).mul(step(1.8, rise))));
+    // The sunk panels of a tall front are windows of the floor over the lobby, some with a light on and most with a blind
+    const upper = step(0.16, sunk).mul(step(0, over)).mul(step(1.8, rise)).toVar();
     const colour = wall.mul(lit).toVar(), pier = min(at.x, size.x.sub(at.x)), opening = step(0.16, pier).mul(step(at.y, HIGH));
     const wide = size.x.sub(0.32), spot = at.sub(vec2(0.16, 0));
 
+    If(upper.greaterThan(0.5), () => {
+      const which = floor(at.x.div(bay)), q = hash2(vec2(which.add(1.7), seed.mul(63))).toVar(), r = fract(q.mul(17.3)), along = fract(at.x.div(bay)), up = over.sub(0.51).div(max(rise.sub(1.27), 0.1));
+      const bars = max(step(abs(fract(along.mul(3)).sub(0.5)), 0.022), step(abs(up.sub(0.3)), 0.018)), blind = step(r.mul(1.5), up).mul(step(0.18, fract(over.mul(11))).mul(0.45).add(0.55)), into = max(dot(view, n).negate(), 0.08), edge = pow(into.min(1).oneMinus(), 5).mul(0.85).add(0.07);
+      const lamp = mix(lin(0xffdcae), lin(0xe6f0ff), step(0.55, fract(q.mul(5.1)))).mul(step(q, 0.3)).mul(r.mul(0.5).add(0.12)), inner = lamp.mul(mix(up.mul(0.5).add(0.35), float(0.8), blind)).add(vec3(0.24).mul(blind).mul(lit).mul(0.5));
+      colour.assign(mix(inner.mul(edge.oneMinus()).add(seenAlong(p, reflect(view, n)).mul(edge)).mul(grime.a.mul(0.3).add(0.75)), tint.mul(0.35).mul(lit), bars));
+    });
     If(opening.greaterThan(0.5).and(state.lessThan(0.5)), () => {
       const into = max(dot(view, n).negate(), 0.08), slide = vec2(dot(view, t), view.y).div(into).toVar();
       const side = select(slide.x.greaterThan(0), wide.sub(spot.x), spot.x).div(max(abs(slide.x), 0.001)), upDown = select(slide.y.greaterThan(0), float(HIGH).sub(spot.y), spot.y).div(max(abs(slide.y), 0.001));
@@ -51,7 +59,7 @@ export function createShopMaterial(shading, interiors) {
     });
     If(opening.greaterThan(0.5).and(abs(state.sub(1)).lessThan(0.5)), () => {
       const rib = fract(at.y.div(0.11)), shape = smoothstep(0, 0.35, rib).mul(falling(0.6, 1, rib)).mul(0.6).add(0.4), fade = saturate(far.div(40));
-      const metal = mix(vec3(0.3, 0.32, 0.33), mix(lin(0x5f7f74), lin(0x8a7a64), hash1(seed.mul(5))), step(0.5, hash1(seed.mul(9)))).mul(mix(shape, float(0.7), fade)).mul(grime.a.mul(0.6).add(0.5));
+      const metal = mix(vec3(0.3, 0.32, 0.33), mix(lin(0x5f7f74), lin(0x8a7a64), hash1(seed.mul(5))), step(0.5, hash1(seed.mul(9)))).mul(mix(shape, float(0.7), fade)).mul(grime.a.mul(0.75).add(0.38)).mul(mix(vec3(1), vec3(0.62, 0.5, 0.38), saturate(grime.r.mul(1.7).sub(0.62)).mul(falling(0.2, 2.6, at.y).mul(0.7).add(0.3)))); // rust, most of it low down
       // Stuck-on bills: a heading and lines of print
       const sheet = spot.div(vec2(0.46, 0.64)), which = floor(sheet), on = fract(sheet), luck = hash2(which.add(seed.mul(17))), paper = step(0.8, luck).mul(step(abs(spot.y.sub(1.5)), 0.6)).mul(step(abs(on.x.sub(0.5)), 0.42)).mul(step(abs(on.y.sub(0.5)), 0.44));
       const line = floor(on.y.mul(16)), print = step(0.45, fract(on.y.mul(16))).mul(step(0.14, on.x)).mul(step(on.x, hash2(vec2(line, luck.mul(91))).mul(0.4).add(0.45))).mul(step(on.y, 0.66)), heading = step(0.72, on.y).mul(step(on.y, 0.86)).mul(step(abs(on.x.sub(0.5)), 0.33));

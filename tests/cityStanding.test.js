@@ -9,7 +9,7 @@ import { lookOf } from '../src/render/city/looks/index.js';
 import { BRIGHTEST } from '../src/render/city/signLife.js';
 import { feetOf, roofsOf } from '../src/render/city/standing.js';
 import { RAISED } from '../src/render/city/streets.js';
-import { createCarShadows } from '../src/render/city/things.js';
+import { createCarShadows, createTrees, leavesAt } from '../src/render/city/things.js';
 
 const box = (kind, x, bottom, z, sx, sy, sz, more = {}) => ({ kind, x, y: bottom + sy / 2, z, sx, sy, sz, yaw: 0, pitch: 0, ...more });
 const having = (...boxes) => Object.assign(createContent(), { boxes });
@@ -86,4 +86,19 @@ describe('roofs', () => {
 it.each(['tokyo', 'hongkong'])('no sign in %s is brighter than a packed one can say', name => {
   const plan = createCityPlan(1, name), look = lookOf(name);
   for (let i = -3; i <= 3; i++) for (let j = -1; j <= 1; j++) for (const { power } of wholePiece(plan, i, j, look).signs) expect(power).toBeLessThanOrEqual(BRIGHTEST);
+});
+
+describe('trees', () => {
+  // As createShading() gives it, but nothing is drawn here.
+  const shading = { material: () => new NodeMaterial(), caster: () => new NodeMaterial() };
+
+  it('go from leaves to cards over some metres, each being in both lists meanwhile', () => {
+    expect([10, 42, 60].map(leavesAt)).toEqual([1, 0.5, 0]);
+    const trees = createTrees(shading), [near, far] = trees.meshes, at = z => ({ x: 0, z, yaw: 1, size: 1, share: 1 });
+    trees.set([at(10), at(42), at(60)], { x: 0, z: 0 });
+    expect([near, far].map(m => m.geometry.instanceCount)).toEqual([2, 2]);
+    expect(near.geometry.getAttribute('b').array[4 + 2]).toBe(0.5);
+    expect(far.geometry.getAttribute('b').array[2]).toBe(0.5);
+    trees.dispose();
+  });
 });

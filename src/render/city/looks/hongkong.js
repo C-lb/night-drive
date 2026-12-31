@@ -52,6 +52,9 @@ export const hongkong = {
     ],
   },
 
+  room: { boxes: 11000 },
+  bikes: 0.14,        // share of what stands outside shops that is a bicycle
+  recessed: 0.3,      // share of shops that stand back under the floors above
   shopTints: PLASTER, // the pillars between shop fronts
 
   // The pictures of building fronts (facades.js) and of shops seen through their windows
@@ -64,38 +67,41 @@ export const hongkong = {
   },
   draw: { faces: {}, shopBacks: {}, shopFronts: {} },
 
+  // Where bars and small signs run along quieter streets (pockets.js)
+  pockets: { every: 165, length: [75, 125] },
+
   // Building types, with the names of their `faces`. `rim` is how often a line of light runs
   // round the edge of the roof.
   kinds: {
     tonglau: {
       floors: [5, 9], floor: 3.3, bay: 2.9, width: [6, 12], depth: [12, 17], ground: 4.4,
       faces: ['shophouse', 'shophouseBalcony', 'caged'], tints: PLASTER, grime: [0.45, 1], lit: [0.3, 0.6],
-      ledges: 1, ledge: [0.15, 0.4], units: 0.65, cages: 0.28, pipes: 2, laundry: 0.12, overhang: 0.38, canopy: 0.6, scaffold: 0.07, roof: 'huts',
+      ledges: 1, ledge: [0.15, 0.4], units: 0.65, cages: 0.28, pipes: 2, laundry: 0.12, overhang: 0.38, canopy: 0.6, scaffold: 0.07, roof: 'huts', changed: 0.16, piers: 0.55, ducts: 0.35, wiring: 0.8, hoods: 0.3, attic: 0.3,
     },
     composite: {
       floors: [10, 17], floor: 3, bay: 3, width: [11, 20], depth: [14, 18], ground: 4.6,
       faces: ['caged', 'flats', 'shophouseBalcony'], tints: [...PLASTER, ...TILE], grime: [0.4, 1], lit: [0.35, 0.65],
-      ledges: 1, ledge: [0.1, 0.3], units: 0.75, cages: 0.2, pipes: 3, laundry: 0.12, overhang: 0.3, canopy: 0.6, scaffold: 0.06, roof: 'huts', rim: 0.45,
+      ledges: 1, ledge: [0.1, 0.3], units: 0.75, cages: 0.2, pipes: 3, laundry: 0.12, overhang: 0.3, canopy: 0.6, scaffold: 0.06, roof: 'huts', rim: 0.45, changed: 0.18, piers: 0.55, ducts: 0.3, wiring: 0.6, hoods: 0.2, attic: 0.25,
     },
     pencil: {
       floors: [20, 34], floor: 3, bay: 3.1, width: [8, 13], depth: [13, 17], ground: 5, podium: [2, 4],
       faces: ['flats', 'bayWindow'], tints: TILE, grime: [0.1, 0.6], lit: [0.35, 0.65],
-      ledges: 0, ledge: [0.1, 0.2], units: 0.45, cages: 0, pipes: 1, laundry: 0.04, overhang: 0, canopy: 0.7, scaffold: 0.03, roof: 'plant', rim: 0.75,
+      ledges: 0, ledge: [0.1, 0.2], units: 0.45, cages: 0, pipes: 1, laundry: 0.04, overhang: 0, canopy: 0.7, scaffold: 0.03, roof: 'plant', rim: 0.75, changed: 0.14, wiring: 0.3,
     },
     commercial: {
       floors: [9, 19], floor: 3.5, bay: 3.2, width: [11, 22], depth: [14, 18], ground: 5, podium: [2, 3],
       faces: ['ribbon', 'grid', 'curtain'], tints: [...TILE, ...GLASS], grime: [0.05, 0.5], lit: [0.35, 0.75],
-      ledges: 0, ledge: [0.1, 0.25], units: 0.12, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.8, scaffold: 0.05, roof: 'plant', rim: 0.8,
+      ledges: 0, ledge: [0.1, 0.25], units: 0.12, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.8, scaffold: 0.05, roof: 'plant', rim: 0.8, changed: 0.12, piers: 0.8, railed: 0.3,
     },
     office: {
       floors: [24, 44], floor: 3.9, bay: 1.6, width: [24, 38], depth: [17, 22], ground: 7.5, podium: [1, 3],
       faces: ['curtain', 'fins', 'grid'], tints: GLASS, grime: [0, 0.15], lit: [0.35, 0.8],
-      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.5, scaffold: 0, roof: 'crown', edgeLight: 0.55, rim: 1, lobby: true,
+      ledges: 0, ledge: [0.1, 0.2], units: 0, cages: 0, pipes: 0, laundry: 0, overhang: 0, canopy: 0.5, scaffold: 0, roof: 'crown', fins: true, changed: 0.03, edgeLight: 0.55, rim: 1, lobby: true,
     },
     lowhouse: {
       floors: [2, 5], floor: 3.4, bay: 3, width: [6, 13], depth: [11, 15], ground: 4.2,
       faces: ['shophouse', 'shophouseBalcony', 'caged'], tints: PLASTER, grime: [0.3, 0.9], lit: [0.35, 0.7],
-      ledges: 1, ledge: [0.15, 0.45], units: 0.5, cages: 0.12, pipes: 1, laundry: 0.2, overhang: 0.3, canopy: 0.5, scaffold: 0.05, roof: 'garden',
+      ledges: 1, ledge: [0.15, 0.45], units: 0.5, cages: 0.12, pipes: 1, laundry: 0.2, overhang: 0.3, canopy: 0.5, scaffold: 0.05, roof: 'garden', changed: 0.14, piers: 0.3, ducts: 0.2, wiring: 0.8, hoods: 0.4, attic: 0.3, railed: 0.3,
     },
   },
 
@@ -109,24 +115,29 @@ export const hongkong = {
     offices: {
       kinds: { office: 6, commercial: 2 }, corners: { office: 1 },
       behind: { count: [0, 1], kinds: { office: 1 } },
+      pocket: { kinds: { commercial: 5, composite: 3 }, corners: { commercial: 1 }, open: 0.85, signs: { blades: [3, 5], wall: 0.75, roof: 0.4, reach: 0.95, neon: 0.8 } },
       signs: { blades: [0, 1], wall: 0.3, roof: 0.1, reach: 0.5, neon: 0.35 }, open: 0.6, clutter: 0.08, trees: 0.6,
     },
     lowrise: {
       kinds: { lowhouse: 7, tonglau: 3 }, corners: { lowhouse: 2, tonglau: 1 },
       behind: { count: [0, 0], kinds: { pencil: 1 } },
+      pocket: { open: 0.75, trees: 0.1, signs: { blades: [2, 4], wall: 0.6, roof: 0.15, reach: 0.65, neon: 0.85, shopTubes: 0.4, strength: 0.95 } },
       // Below nothing is nothing: a sign on every third front
       signs: { blades: [-1, 1], wall: 0.12, roof: 0, reach: 0.22, neon: 0.3, strength: 0.5 }, lamps: 1.3, open: 0.3, clutter: 0.6, trees: 0.8,
     },
     elevated: {
       kinds: { composite: 5, tonglau: 3, commercial: 2 }, corners: { composite: 1, commercial: 1 },
       behind: { count: [2, 3], kinds: { pencil: 1 } },
+      pocket: { open: 0.8, signs: { blades: [2, 4], wall: 0.75, roof: 0.3, reach: 0.8, neon: 0.7 } },
       signs: { blades: [0, 2], wall: 0.55, roof: 0.15, reach: 0.55, neon: 0.5 }, open: 0.6, clutter: 0.5, trees: 0.03,
     },
   },
 
   // What crosses above the road
   overhead: {
-    railway: { districts: ['elevated'], deck: 6.9, width: 8.6, every: 13, washes: [[0x18d8ff, 0xff2fa0], [0xff3fa0, 0x7a4dff], [0x20ffb0, 0x20b8ff], [0xffa030, 0xff3a50]] },
+    railway: { districts: ['elevated'], deck: 6.9, width: 8.6, every: 13, washes: [[0x18d8ff, 0xff2fa0], [0xff3fa0, 0x7a4dff], [0x20ffb0, 0x20b8ff], [0xffa030, 0xff3a50]],
+      // Neon that shows from below it (underRailway.js)
+      under: { quiet: { low: [0, 2], legs: 0.14, beams: 0.18, shopTubes: 0.5, open: 0.7 }, lively: { low: [2, 4], legs: 0.5, beams: 0.65, shopTubes: 0.85, open: 0.92 } } },
     footbridge: { share: 0.3, on: 'avenue', deck: 6, width: 3.4 },
   },
 

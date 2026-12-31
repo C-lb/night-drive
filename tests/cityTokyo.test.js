@@ -114,6 +114,8 @@ describe('what hangs and stands in Tokyo', () => {
     const past = [], boards = boardsOf(look), edge = 1.5; // the lanes of a street begin 1.6 m from the kerb
     for (const { content } of all) for (const s of content.signs) {
       if (typeof s.board !== 'number' || boards[s.board].shape === 'way') continue; // signs that show the way hang from gantries
+      if (s.leg) { expect(s.w).toBeLessThan(1.1); continue; } // on the legs of the elevated road, and no broader than they are
+      if (s.beam) { expect(s.y - s.h / 2).toBeGreaterThan(7); continue; }
       const { bounds: b } = content, half = Math.abs(Math.cos(s.yaw)) * s.w / 2 + Math.abs(Math.sin(s.yaw)) * s.d / 2, deep = Math.abs(Math.sin(s.yaw)) * s.w / 2 + Math.abs(Math.cos(s.yaw)) * s.d / 2;
       if (s.x - half < b.x0 - edge || s.x + half > b.x1 + edge || s.z - deep < b.z0 - edge || s.z + deep > b.z1 + edge) past.push(s);
     }

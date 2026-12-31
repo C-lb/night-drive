@@ -22,6 +22,7 @@ function pen(wall, glass, cx, cy) {
   };
   return {
     paint, fade,
+    stain: n => { const v = Math.sin(n * 12.9898 + cx * 78.233 + cy * 37.719) * 43758.5453; return v - Math.floor(v); }, // the same for the same cell, without taking from its dice
     pane: (x, y, w, h) => { paint(x, y, w, h, grey(30)); box(glass.ink, x, y, w, h, '#fff'); },
     solid: (x, y, w, h, fill) => { paint(x, y, w, h, fill); box(glass.ink, x, y, w, h, '#000'); },
   };

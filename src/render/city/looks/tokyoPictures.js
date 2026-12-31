@@ -11,6 +11,8 @@ function sash(p, x, y, w, h, panes, frame) {
   for (let n = 0; n <= panes; n++) p.solid(x + w * n / panes - 0.007, y, 0.014, h, frame);
   for (const at of [y, y + h - 0.012]) p.solid(x, at, w, 0.012, frame);
   p.fade(x, y, w, 0.035, 'rgba(0,0,0,.55)', 'rgba(0,0,0,0)');
+  // What rain has washed down from the sill, most at its ends
+  for (let n = 0; n < 11; n++) { const at = n < 2 ? n * 0.97 : p.stain(n); p.fade(x + at * w, y + h + 0.012, 0.01 + p.stain(n + 20) * 0.028, 0.1 + p.stain(n + 40) * 0.24, `rgba(44,40,34,${0.14 + p.stain(n + 60) * 0.3})`, 'rgba(44,40,34,0)'); }
 }
 
 export const faces = {

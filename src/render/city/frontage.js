@@ -27,6 +27,17 @@ export function layoutOf({ rng, chance, whole }, site, look, mood) {
   return Object.assign(layout, { from, to, fronts: Math.max(1, Math.round((to - from) / (unit * (0.85 + rng() * 0.3)))) });
 }
 
+// Metres of wall between the edge of a front and the door that shopMaterial.js draws on it.
+// The door of a house is on the one side or the other.
+export const besideDoor = ({ state, w }) => (state === 'door' ? w / 2 - 0.62 : state === 'home' ? w * 0.24 - 0.54 : w / 2);
+
+// Whether a box by the wall is in front of the door that leads upstairs
+export const atDoor = (shops, { x, z, sx, sz }) => shops.some(q => {
+  if (q.state !== 'door' || Math.abs(q.x - x) + Math.abs(q.z - z) > 6) return false;
+  const side = (x - q.x) * Math.cos(q.yaw) - (z - q.z) * Math.sin(q.yaw), out = (x - q.x) * Math.sin(q.yaw) + (z - q.z) * Math.cos(q.yaw);
+  return out > 0 && out < 1.2 && Math.abs(side) < 0.62 + Math.hypot(sx, sz) / 2;
+});
+
 export function dressFront(content, { rng, pick }, { lanterns, cloth }, frame, s, wide, top, chain) {
   const put = (kind, colour, side, out, y, sx, sy, sz) => { const [x, , z] = frame.at(s + side, out); content.box(kind, colour, x, RAISED + y, z, sx, sy, sz, frame.yaw); };
   if (cloth) {

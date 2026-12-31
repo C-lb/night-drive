@@ -76,7 +76,15 @@ export function createContent(heightAt = LEVEL) {
     points.forEach((p, n) => corner(kind, p, uvs[n]));
   }
 
+  const level = new WeakMap(); // boxes as they would be in a flat city
   return Object.assign(content, {
+    levelOf: box => level.get(box) ?? box,
+    // A piece of a box, with `change` for what is different
+    partOf(box, change) {
+      const part = { ...box, ...change }, was = level.get(box);
+      if (was) level.set(part, { y: was.y + part.y - box.y, sy: part.sy });
+      return part;
+    },
     heightAt, sloping, lift: 0,
     lifted(lift, build) {
       if (!sloping) return build();
@@ -85,6 +93,7 @@ export function createContent(heightAt = LEVEL) {
       const result = build();
       LISTS.forEach((name, k) => {
         for (const thing of content[name].slice(from[k])) {
+          if (name === 'boxes' && !level.has(thing)) level.set(thing, { y: thing.y, sy: thing.sy });
           if (name === 'lights') { thing.ground = heightAt(thing.x, thing.z); thing.y = Math.max(0.3, thing.y + lift - thing.ground); continue; }
           if (name === 'cars' || name === 'trees' || name === 'steam' || name === 'posts') { thing.y = heightAt(thing.x, thing.z); continue; }
           thing.y += lift;

@@ -99,8 +99,19 @@ function bridgeAt({ place, street }, along, look, heightAt) {
   return Math.max(...[-0.5, 0, 0.5].flatMap(a => [-1, -0.5, 0, 0.5, 1].map(c => heightAt(...place(along + a * width, c * street.halfWidth)))));
 }
 
+// The legs of the railway or road of a piece, and the beams on them: `feet` metres from the
+// street's middle, and `list` {z, lift} along it, lift being how far the beam there is raised.
+export function railwayLegs(plan, i, j, look, heightAt = LEVEL) {
+  const { every, deck, width, road } = look.overhead.railway, [{ street, length, from, to }] = streetsOf(plan, i, j), ends = deckEnds(plan, i, j, heightAt), n = Math.max(2, Math.round((to - from) / every));
+  const foot = street.halfWidth + 0.95, spot = k => from + (to - from) * k / n;
+  // At a crossing a leg on the median stands a little back from its end.
+  const list = Array.from({ length: n + 1 }, (_, k) => (road ? Math.min(to - 1.6, Math.max(from + 1.6, spot(k))) : spot(k))).map(z => ({ z, lift: ends[0] + (ends[1] - ends[0]) * z / length }));
+  return road ? { feet: [0], leg: { w: 1.1, l: 2 }, beam: { y: deck - 0.4, high: 1, deep: 1.7, half: width * 0.43 }, list }
+    : { feet: [-foot, foot], leg: { w: 0.95, l: 1.15 }, beam: { y: deck - 0.45, high: 0.9, deep: 1.3, half: foot + 0.6 }, list };
+}
+
 function railway(plan, i, j, look, content, road, { rng }) {
-  const { deck, width, every, washes } = look.overhead.railway, wash = washes[Math.floor(rng() * washes.length)], { street, length } = road;
+  const { deck, width, washes } = look.overhead.railway, wash = washes[Math.floor(rng() * washes.length)], { length } = road;
   const start = !hasRailway(plan, i, j - 1, look), end = !hasRailway(plan, i, j + 1, look);
   const ends = deckEnds(plan, i, j, content.heightAt), up = z => ends[0] + (ends[1] - ends[0]) * z / length, { heightAt } = content;
   const box = (kind, colour, x, y, z, sx, sy, sz) => {
@@ -118,9 +129,8 @@ function railway(plan, i, j, look, content, road, { rng }) {
   }
   for (let z = 3; z < length; z += 7) box(KIND.metal, 0x55595c, 0, deck + 6.8, z, width - 0.8, 0.12, 0.12);
   // Legs stand on the pavement on both sides, clear of the junctions, with a beam across.
-  const foot = street.halfWidth + 0.95, n = Math.max(2, Math.round((road.to - road.from) / every));
-  for (let k = 0; k <= n; k++) {
-    const z = road.from + (road.to - road.from) * k / n;
+  const { feet: [, foot], list } = railwayLegs(plan, i, j, look, heightAt), n = list.length - 1;
+  for (const [k, { z }] of list.entries()) {
     box(KIND.concrete, PALE, 0, deck - 0.45, z, foot * 2 + 1.2, 0.9, 1.3);
     for (const side of [-1, 1]) {
       const x = side * foot, more = up(z) - heightAt(x, z), tall = deck - 0.9 + more; // from the ground up to the beam
@@ -154,7 +164,7 @@ function railway(plan, i, j, look, content, road, { rng }) {
 // A road on single legs that stand on the median, with walls against the noise and green
 // lamps underneath
 function expressway(plan, i, j, look, content, road, { chance }) {
-  const { deck, width, every, wash } = look.overhead.railway, { length } = road, ends = deckEnds(plan, i, j, content.heightAt), up = z => ends[0] + (ends[1] - ends[0]) * z / length;
+  const { deck, width, wash } = look.overhead.railway, { length } = road, ends = deckEnds(plan, i, j, content.heightAt), up = z => ends[0] + (ends[1] - ends[0]) * z / length;
   const box = (kind, colour, x, y, z, sx, sy, sz) => {
     if (sz === length) content.bar(kind, colour, [x, y + ends[0], 0], [x, y + ends[1], length], sy, sx);
     else content.box(kind, colour, x, y + up(z), z, sx, sy, sz);
@@ -171,10 +181,9 @@ function expressway(plan, i, j, look, content, road, { chance }) {
       box(KIND.lamp, 0xffc98a, side * (width / 2 - 2), deck + 9.7, z, 0.7, 0.07, 0.3);
     }
   }
-  const n = Math.max(2, Math.round((road.to - road.from) / every)), step = (road.to - road.from) / n;
-  for (let k = 0; k <= n; k++) {
-    // At a crossing the leg stands a little back from the median's end.
-    const z = Math.min(road.to - 1.6, Math.max(road.from + 1.6, road.from + step * k)), tall = deck - 0.9 + up(z) - content.heightAt(0, z);
+  const { list } = railwayLegs(plan, i, j, look, content.heightAt), n = list.length - 1, step = (road.to - road.from) / n;
+  for (const [k, { z }] of list.entries()) {
+    const tall = deck - 0.9 + up(z) - content.heightAt(0, z);
     content.on(0, z, () => {
       content.box(KIND.concrete, 0x9a9d9a, 0, tall / 2, z, 1.1, tall, 2);
       for (const y of [0.7, 1.05]) content.box(KIND.plain, 0xc9a21c, 0, y, z, 1.13, 0.16, 2.03);

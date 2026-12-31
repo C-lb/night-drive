@@ -57,12 +57,19 @@ export function createWallMaterial(shading, facades) {
       // Curtains and blinds
       const drawn = step(0.52, s).mul(office.oneMinus()), folds = inside.x.mul(wide).mul(26).sin().mul(0.13).add(0.8), open = step(v.mul(0.75), abs(inside.x.sub(0.5)).mul(2));
       const cloth = mix(vec3(0.85, 0.66, 0.46), vec3(0.62, 0.72, 0.74), v).mul(folds).mul(0.62), blind = step(v.mul(1.7), inside.y.oneMinus()).oneMinus().mul(office).mul(step(0.5, s));
-      const near = mix(mix(inRoom, cloth, drawn.mul(max(open, step(0.86, s)))), vec3(0.6), blind);
+      // Somebody at home, here and there: a shape before the lamp, softer on a curtain
+      const stands = from.x.sub(wide.mul(v.mul(0.5).add(0.25))), up = from.y, head = vec2(stands, up.sub(1.58)).length(), body = max(abs(stands).sub(0.21), up.sub(1.38));
+      const someone = max(falling(0.1, 0.15, head), falling(-0.03, 0.05, body)).mul(step(fract(q.mul(29.3)), 0.13)).mul(office.oneMinus());
+      const near = mix(mix(inRoom, cloth, drawn.mul(max(open, step(0.86, s)))).mul(someone.mul(0.82).oneMinus()), vec3(0.6), blind);
       const plain = mix(vec3(0.52, 0.48, 0.42), vec3(0.6), office); // far off, only its average
-      const room = mix(near, plain, smoothstep(70, 170, far)).mul(lampOf(fract(r.mul(17.3)))).mul(mix(0.22, 1, pow(v, 1.6))).mul(1.15);
+      const room = mix(near, plain, smoothstep(70, 170, far)).mul(lampOf(fract(r.mul(17.3)))).mul(mix(0.14, 1.12, pow(v, 1.5))).mul(1.15);
 
+      // By no lamp of its own, a curtain or blind still takes on the light of the street, and some panes are papered over
+      const kind = fract(q.mul(53.7)), papered = step(kind, 0.07).mul(step(fract(at.x.mul(2)), 0.98)), hung = max(drawn.mul(max(open, step(0.86, s))), blind);
+      const still = mix(cloth.mul(0.34), vec3(0.3, 0.29, 0.26).mul(step(0.22, fract(from.y.mul(9))).mul(0.4).add(0.6)), blind).mul(hung).mul(mix(0.5, 1.2, kind)), sheet = mix(vec3(0.34, 0.31, 0.25), vec3(0.2, 0.24, 0.28), step(0.035, kind));
+      const behind = mix(mix(still.mul(lit).mul(0.75), room, on), sheet.mul(lit).mul(0.8).add(room.mul(on).mul(0.12)), papered);
       const bounce = seenAlong(p, reflect(view, n)), edge = pow(into.min(1).oneMinus(), 5).mul(0.9).add(0.06), dusty = streak.mul(grime).mul(0.4);
-      colour.assign(mix(colour, room.mul(on).mul(dusty.oneMinus()).add(vec3(0.004, 0.005, 0.007)).mul(edge.oneMinus()).add(bounce.mul(edge)).add(aloft(p).mul(q.mul(0.2).add(0.16))).add(lit.mul(dusty.mul(0.05))), glass));
+      colour.assign(mix(colour, behind.mul(dusty.oneMinus()).add(vec3(0.004, 0.005, 0.007)).mul(edge.oneMinus()).add(bounce.mul(edge)).add(aloft(p).mul(q.mul(0.34).add(0.08))).add(lit.mul(dusty.mul(0.05))), glass));
     });
     return colour;
   });

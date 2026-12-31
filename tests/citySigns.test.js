@@ -210,7 +210,7 @@ describe('the layout of signs in Tokyo', () => {
   it.each([1, 3])('keeps every sign clear of the others, and of stairs, wires, lamps, lights and lorries (seed %i)', seed => {
     const plan = createCityPlan(seed, 'tokyo'), made = new Map(), faults = [];
     const get = (i, j) => { const key = `${i}/${j}`; if (!made.has(key)) made.set(key, wholePiece(plan, i, j, look)); return made.get(key); };
-    const boardOf = s => ({ x: s.x, y: s.y, z: s.z, sx: s.w, sy: s.h, sz: s.d, yaw: s.yaw, roll: (s.tilt ?? 0) * TILT, sign: shapeOf(s), over: s.over, roof: s.d === 0.3 }); // on a roof it stands among tanks and huts
+    const boardOf = s => ({ x: s.x, y: s.y, z: s.z, sx: s.w, sy: s.h, sz: s.d, yaw: s.yaw, roll: (s.tilt ?? 0) * TILT, sign: shapeOf(s), over: s.over, low: s.low, roof: s.d === 0.3 }); // on a roof it stands among tanks and huts
     // Steel of stairs, posts, lamps and lights; what holds a sign up may of course touch it
     const solid = b => ![KIND.unit, KIND.glow].includes(b.kind) && b.colour !== 0x3c3e40 && b.colour !== 0x4b4640 && !(b.kind === KIND.round && b.sy > 10 && b.sx < 0.2 && ![0x8d8e8a].includes(b.colour));
     let checked = 0;
@@ -225,7 +225,9 @@ describe('the layout of signs in Tokyo', () => {
       for (const [n, s] of own.entries()) {
         if (s.sign === 'shop' || s.roof) continue;
         const long = Math.hypot(s.sx, s.sy) / 2;
-        if (s.sign !== 'tenant' && s.over) expect(s.y - s.sy / 2 - Math.abs(Math.sin(s.roll)) * s.sx / 2, 'height over the road').toBeGreaterThan(4.5);
+        // Those that hang low by an elevated road end over the pavement, and have to clear people only
+        if (s.low) { const b = get(i, j).bounds, half = Math.abs(Math.cos(s.yaw)) * s.sx / 2, deep = Math.abs(Math.sin(s.yaw)) * s.sx / 2; expect(s.y - s.sy / 2, 'height over the pavement').toBeGreaterThan(3); expect(Math.min(s.x - half - b.x0, b.x1 - s.x - half, s.z - deep - b.z0, b.z1 - s.z - deep), 'metres from the kerb').toBeGreaterThan(0.2); }
+        else if (s.sign !== 'tenant' && s.over) expect(s.y - s.sy / 2 - Math.abs(Math.sin(s.roll)) * s.sx / 2, 'height over the road').toBeGreaterThan(4.5);
         for (const o of [...others, ...own.slice(n + 1)]) if (Math.hypot(o.x - s.x, o.z - s.z) < long + Math.hypot(o.sx, o.sz) / 2 && Math.abs(o.y - s.y) < long + (o.sy + o.sz) / 2 && inside(s, o) > 0.03) faults.push(`${i}/${j} ${s.sign} at ${s.x.toFixed(1)}, ${s.y.toFixed(1)}, ${s.z.toFixed(1)} in ${o.sign ?? Object.keys(KIND).find(k => KIND[k] === o.kind)} ${(o.colour ?? 0).toString(16)}`);
         checked++;
       }
