@@ -22,7 +22,7 @@ const HARMONICS = { 2: 0.2, 3: 0.06, 4: 0.7, 5: 0.06, 6: 0.2, 8: 0.36, 10: 0.1, 
 
 // Builds the sound in any audio context, so that it can be rendered and measured as well
 // as heard. Every function takes the time to do it at.
-export function createSoundGraph(context) {
+export function createSoundGraph(context, { dry = false } = {}) {
   const rng = makeRng('sound');
   const gainOf = (gain, to) => { const node = new GainNode(context, { gain }); node.connect(to); return node; };
   const filter = (type, frequency, Q, to) => { const node = new BiquadFilterNode(context, { type, frequency, Q }); node.connect(to); return node; };
@@ -62,9 +62,12 @@ export function createSoundGraph(context) {
   const rumble = gainOf(0.85, low), spray = gainOf(0.8, high);
   air.connect(filter('lowpass', 210, 0.4, rumble));
   // Rolled off twice, as much hiss from 2 kHz up is tiring.
-  hiss.connect(filter('highpass', 700, 0.4, filter('lowpass', 1700, 0.5, filter('lowpass', 2600, 0.5, spray))));
+  // On a dry road it is the wind: lower, and in gusts.
+  const [least, most, over] = dry ? [190, 620, 1100] : [700, 1700, 2600];
+  hiss.connect(filter('highpass', least, 0.4, filter('lowpass', most, 0.5, filter('lowpass', over, 0.5, spray))));
   sway(0.17, 0.12, rumble.gain);
   sway(0.11, 0.16, spray.gain);
+  if (dry) sway(0.27, 0.13, spray.gain);
 
   const glide = (param, value, time, by = GLIDE) => param.setTargetAtTime(value, time, by);
   // Everything from createMixer()
@@ -109,8 +112,8 @@ export function createSoundGraph(context) {
   return { set, tick, chime, thud, setVolume: (value, time) => glide(master.gain, value, time, FADE) };
 }
 
-export function createAudio({ makeContext = () => new AudioContext({ latencyHint: 'interactive' }), makeGraph = createSoundGraph } = {}) {
-  const mixer = createMixer(), relay = createRelay();
+export function createAudio({ dry = false, makeContext = () => new AudioContext({ latencyHint: 'interactive' }), makeGraph = createSoundGraph } = {}) {
+  const mixer = createMixer({ dry }), relay = createRelay();
   let context = null, graph = null, playing = false, muted = false, broken = false, quiet = null;
   const heard = () => graph !== null && playing && !muted;
 
@@ -131,7 +134,7 @@ export function createAudio({ makeContext = () => new AudioContext({ latencyHint
       if (graph || broken || globalThis.navigator?.userActivation?.hasBeenActive === false) return;
       try {
         context = makeContext();
-        graph = makeGraph(context);
+        graph = makeGraph(context, { dry });
       } catch (error) {
         console.warn('There will be no sound.', error);
         broken = true;

@@ -4,7 +4,7 @@
 // setDriving(false) stops the driving keys while a screen is open. Which of them are down
 // is still followed, so that what is held when driving goes on counts.
 //
-// Actions while driving: fsd, camera, lane, indicate ('left' or 'right') and hideUi.
+// Actions while driving: fsd, camera, lane, time, indicate ('left' or 'right') and hideUi.
 // Always: pause, mute, play, previous and next.
 //
 // It listens on window as keys come back up from the page, so that what is typed in a
@@ -15,8 +15,8 @@ const DRIVE = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA
 const INDICATE = { KeyQ: 'left', KeyE: 'right' };
 const ALWAYS = { Escape: 'pause', Space: 'play', Comma: 'previous', Period: 'next' };
 // And these by what is printed on them.
-const LETTERS = { f: 'fsd', c: 'camera', r: 'lane', h: 'hideUi', m: 'mute' };
-const WHILE_DRIVING = new Set(['fsd', 'camera', 'lane', 'hideUi']);
+const LETTERS = { f: 'fsd', c: 'camera', r: 'lane', h: 'hideUi', m: 'mute', t: 'time' };
+const WHILE_DRIVING = new Set(['fsd', 'camera', 'lane', 'hideUi', 'time']);
 
 // Full steer per second while a key is held, and faster back to the middle.
 const STEER_IN = 2.2, STEER_OUT = 4;

@@ -22,7 +22,7 @@ export const hash2 = Fn(([a]) => fract(sin(dot(a, vec2(12.9898, 78.233))).mul(43
 const HOT = 1.6;  // how much brighter the car's beam is at its top than below
 const ROOFS = 24; // that the rain is kept out by at once
 
-export function createShading({ look, light, noise, around, lamp }) {
+export function createShading({ look, light, noise, around, lamp, headlights = { far: [25, 75], top: 0, high: 0, carry: 1e9 } }) {
   const { sky } = look;
   // One buffer for all of them, sent once a render and not for every object
   const shared = (...args) => uniform(...args).setGroup(renderGroup);
@@ -52,10 +52,10 @@ export function createShading({ look, light, noise, around, lamp }) {
     const side = dot(to, right).div(max(along, 0.1)), up = to.y.div(max(along, 0.1));
     const shape = exp(side.mul(side).mul(-5)).mul(falling(low, high, up)).mul(smoothstep(-0.42, -0.1, up).mul(0.9).add(0.1)).mul(hot ? smoothstep(-0.13, -0.035, up).mul(hot).add(1) : 1);
     const far = dot(to, to);
-    return lin(0xfff3e0).mul(shape.mul(smoothstep(0.2, 1.4, along)).mul(float(1150).div(far.add(40))).mul(falling(25, 75, along)).mul(u.head));
+    return lin(0xfff3e0).mul(shape.mul(smoothstep(0.2, 1.4, along)).mul(float(1150).div(far.add(40))).mul(along.div(headlights.carry).add(1)).mul(falling(...headlights.far, along)).mul(u.head));
   });
   // On what stands up the edge is softer, or it would lie as a white band across the car ahead.
-  const beamAt = lampBeam(-0.03, 0.035, HOT), softBeam = lampBeam(-0.12, 0.07, 0);
+  const beamAt = lampBeam(-0.03 + headlights.top, 0.035 + headlights.high, HOT), softBeam = lampBeam(-0.12 + headlights.top, 0.07 + headlights.high, 0);
   const beam = (p, n) => softBeam(p).mul(saturate(dot(n, normalize(u.headAt.sub(p)))));
   // Gone within a few metres behind the bumper: they are small lamps, and there is other light.
   const brakeGlow = Fn(([p, n]) => {

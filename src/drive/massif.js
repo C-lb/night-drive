@@ -18,6 +18,7 @@ const PASSES = 24, SLICE = 1500;             // and nodes worked on between two 
 const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1];
 const LONG = DX.map((dx, n) => Math.hypot(dx, DZ[n]) * CELL);
 const NONE = 1e9;
+const CREST = 0.85; // how much crests are rounded
 
 // middle: { x, z }, and `reach` metres from it to the grid's edge.
 // floor: [{ x, z, y, r, inX, inZ }]: places the ground must meet, level for r metres around. Those on
@@ -127,6 +128,20 @@ export function* growGround({ middle, reach, floor, shape, aims, seed }) {
   for (let k = base.length; k < last; k++) top = Math.max(top, h[order[k]] - floor[from[order[k]]].y);
   const stretch = clamp(shape.height / top, 0.55, 1.95);
   for (let k = base.length; k < last; k++) { const n = order[k], y = floor[from[n]].y; h[n] = y + (h[n] - y) * stretch; }
+
+  // A crest one node wide that runs aslant would dip between its nodes and look like a saw, so
+  // crests are rounded to what the grid can carry. Gullies stay as sharp as they are.
+  const was = new Float32Array(size), [E, , S] = next;
+  for (let pass = 0; pass < 2; pass++) {
+    was.set(h);
+    for (let n = 0; n < size; n++) {
+      if (isFloor[n] || edge(n)) continue;
+      const round = (4 * was[n] + 2 * (was[n + E] + was[n - E] + was[n + S] + was[n - S]) + was[n + E + S] + was[n + E - S] + was[n - E + S] + was[n - E - S]) / 16;
+      if (round < was[n]) h[n] += (round - was[n]) * CREST;
+      if (n % 6000 === 5999) yield;
+    }
+    yield;
+  }
 
   const tops = [];
   for (let n = 0; n < size; n++) {

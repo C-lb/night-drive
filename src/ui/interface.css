@@ -54,6 +54,8 @@ body[data-faded] { cursor: none; }
 .display-buttons [aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--ink-dim); background: var(--surface-hover); }
 .driving .music { position: absolute; right: 23px; bottom: 23px; } /* its edge is 3px wide */
 
+.fade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .35s; }
+.fade[data-shown] { opacity: 1; }
 .toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); padding: 10px 20px; border-radius: var(--radius-small); background: var(--sheet); box-shadow: 0 0 0 1px var(--hairline); white-space: nowrap; opacity: 0; transition: opacity .25s; }
 .toast[data-shown] { opacity: 1; }
 

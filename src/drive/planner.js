@@ -154,7 +154,7 @@ export function createPlanner(network, { seed, turnEvery = network.turnEvery } =
     while (path.parts.length < 96) {
       const last = path.parts[path.parts.length - 1];
       const enough = last.end > u + far.path && last.seg.kind === 'lane' && (!open || path.parts.some(p => endsAtLine(p.seg) && p.end > u + 30));
-      if (enough && (!plan || path.parts.some(p => lineOf(p.seg) && lineOf(p.seg) === plan.light))) break;
+      if (enough && (!plan || path.parts.some(p => lineOf(p.seg) && lineOf(p.seg) === plan.light) || (open && turnPart()))) break; // a long bend is still being driven when its line is forgotten
       path.add(network.segment(plan && last.seg.id === plan.laneId ? plan.turnId : straightOn(last.seg)));
     }
     turnAhead = plan ? turnPart() ?? null : null;
@@ -337,6 +337,28 @@ export function createPlanner(network, { seed, turnEvery = network.turnEvery } =
       if (score < best) { best = score; plan = o; }
     }
     reroute();
+  }
+
+  // Walks to every segment that chooseRoad() will ask for when the car is on `id`, stopping after each
+  // that had to be built. So they are made one at a time, long before.
+  function* foresee(id) {
+    const build = function* (which) { const made = network.has(which), seg = network.segment(which); if (!made) yield; return seg; };
+    const toLine = function* (which) { let seg = yield* build(which); while (!endsAtLine(seg)) seg = yield* build(seg.next[0]); return seg; };
+    const over = function* (seg) { return yield* toLine((yield* build(straightOn(seg))).next[0]); };
+    let lane = yield* toLine(id);
+    for (let k = 0; k <= ROADS.ahead; k++) {
+      for (const way of lane.next) yield* build(way);
+      for (const way of lane.next) yield* over(yield* over(yield* toLine(network.segment(way).next[0]))); // as far as seenAfter() looks
+      if (lane.next.every(way => network.segment(way).turn !== 'straight')) break;
+      lane = yield* over(lane);
+    }
+  }
+  let foreseen = null, walk = null;
+  function lookFurther() {
+    const from = plan ? plan.turnId : path.parts[0]?.seg.id;
+    if (!from) return;
+    if (from !== foreseen) { foreseen = from; walk = foresee(plan ? network.segment(from).next[0] : from); }
+    if (walk?.next().done) walk = null;
   }
 
   // The same on open roads. Where the road ends at another, it has to turn, however late it is
@@ -1097,6 +1119,7 @@ export function createPlanner(network, { seed, turnEvery = network.turnEvery } =
   }
 
   function update(dt, time, state, others = []) {
+    if (open && network.has) lookFurther();
     clock = time;
     frame = dt;
     if (!mode) engage(state);

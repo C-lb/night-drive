@@ -31,7 +31,7 @@ export function createCarMaterials(shading) {
 
   // The drops at a place on the car, by its metres on the side it faces: their slope as a
   // direction in the car's axes, and how much of the place they cover
-  const drops = Fn(([where, n]) => {
+  const drops = look.dry ? () => vec4(0) : Fn(([where, n]) => {
     const wet = texture(rain, where.div(BEADS)), slope = slopeOf(wet), size = abs(n), up = vec3(0, slope.y, 0);
     const side = select(size.x.greaterThan(size.y).and(size.x.greaterThan(size.z)), up.add(vec3(0, 0, slope.x)), select(size.y.greaterThan(size.z), vec3(slope.x, 0, slope.y), up.add(vec3(slope.x, 0, 0))));
     return vec4(side, wet.b);
@@ -54,7 +54,7 @@ export function createCarMaterials(shading) {
   const film = Fn(() => {
     const cloud = shading.noiseAt(at.zy, 1.3).toVar(), streak = shading.noiseAt(vec2(at.z.mul(0.35), at.y), 0.4).g, y = at.y.add(cloud.r.sub(0.5).mul(0.22)).toVar();
     const spray = [AXLE, -AXLE].map(z => { const back = float(z).sub(at.z); return smoothstep(0.3, 0.4, back).mul(falling(0.4, 1.05, back.add(y.mul(0.5)))).mul(falling(0.34, 0.72, y)); });
-    return saturate(falling(0.24, 0.62, y).mul(0.5).add(spray[0].add(spray[1]).mul(0.6))).mul(streak.mul(0.6).add(0.55));
+    return saturate(falling(0.24, 0.62, y).mul(0.5).add(spray[0].add(spray[1]).mul(0.6))).mul(streak.mul(0.6).add(0.55)).mul(look.dry ? 0.35 : 1);
   });
 
   // Red paint. The colour sits deep and answers softly to what is round the car, and the
@@ -116,7 +116,7 @@ export function createCarMaterials(shading) {
 
   // Water on a window: beads, the few that have grown heavy and run down, and on the back
   // one the fan that its wiper keeps clear. Returns the slope and how much water there is.
-  const running = Fn(([where]) => {
+  const running = look.dry ? () => vec3(0) : Fn(([where]) => {
     const lane = where.x.div(0.052), id = floor(lane), chance = hash1(id.add(3.7)), turn = u.time.mul(chance.mul(0.05).add(0.022)).add(chance.mul(17)), age = fract(turn), path = hash1(id.add(floor(turn).mul(7.3)));
     const head = age.mul(age).mul(0.62).negate().add(0.42), up = where.y.sub(head), sway = sin(where.y.mul(38).add(path.mul(20))).mul(0.0025).add(sin(where.y.mul(91).add(path.mul(9))).mul(0.0012));
     const off = fract(lane).sub(0.5).mul(0.052).sub(path.sub(0.5).mul(0.03)).sub(sway), there = step(0.45, path);

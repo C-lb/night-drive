@@ -31,10 +31,11 @@ import { fbm, noise2, slopes2 } from './noise.js';
 import { TILE, createTiles } from './roadIndex.js';
 import { clamp, smooth, smoother } from './roadShape.js';
 import { REACH } from './tripPlan.js';
-import { at, halfWidth, riseShape } from './tripPlaces.js';
+import { at, BEHIND, halfWidth, mouthOf, riseShape, widestIn } from './tripPlaces.js';
 
 const CORNER = TILE * Math.SQRT1_2;
 const EDGE = 1.2, BANK = 20;          // metres: level ground beyond the shoulder, and then the slope down to the land
+const LID = 3, CUTTING = 26;          // metres into a tunnel at which the hill over it begins, behind the wall round its mouth; and before it that the cutting widens
 const FOLLOWS = 450, CORE = 30;       // how far off the land still follows a road, and how closely
 const EVERY = 13;                     // points of a road between the ones the land follows: about 25m
 const LETS_GO = 3e-4;                 // how soon it does
@@ -203,8 +204,16 @@ export function createLand(plan) {
   // How far a place on a road is over a bridge or in a tunnel: 0 to 1.
   function openUnder(road, s) {
     for (const { from, to } of road.bridges) if (s > from && s < to) return smooth(Math.min(s - from, to - s) / ABUTMENT);
-    for (const { from, to } of road.tunnels) if (s > from && s < to) return smooth(Math.min(s - from, to - s) / 2);
+    for (const { from, to } of road.tunnels) if (s > from && s < to) return smooth((Math.min(s - from, to - s) - LID) / 9);
     return 0;
+  }
+  // The floor of a tunnel is wider than its road and goes on behind the walls, and the cutting that leads to it is as wide.
+  function widerAt(road, s, edge) {
+    for (const t of road.tunnels) {
+      const into = Math.min(s - t.from, t.to - s);
+      if (into > -CUTTING) return edge + Math.max(0, mouthOf(widestIn(road, t)) + BEHIND - edge) * smooth((into + CUTTING) / (CUTTING - 6));
+    }
+    return edge;
   }
   // From the middle of the road nearby to its edge. At a junction, as wide as the widest road there.
   function widthAt({ road, s, left }) {
@@ -219,7 +228,7 @@ export function createLand(plan) {
     // Only close to a road does its width matter.
     let edge = 0;
     if (distance < 60) {
-      edge = widthAt(near) + EDGE;
+      edge = widerAt(road, s, widthAt(near) + EDGE);
       if (deck && distance <= edge) return level;
     }
     const tile = tiles.at(x, z);
@@ -250,16 +259,18 @@ export function createLand(plan) {
   // How thick the trees stand, 0 to 1: in clumps, not on the road, in water or near
   // houses, and thinning out towards the tree line. Leaves steep rock to whoever draws it.
   function treesAt(x, z) {
-    const near = plan.closest(x, z), { road, s, distance } = near;
+    const near = plan.closest(x, z), { road, s, distance } = near, over = road.tunnels.some(t => s > t.from + 14 && s < t.to - 14); // the wood closes over a tunnel
     // Further back near a junction, where drivers have to see along the other road.
     const back = 5 + 15 * smooth((REACH + 180 - Math.min(s, road.length - s)) / 120);
-    const clear = distance > 60 ? 1 : smooth((distance - widthAt(near) - back) / 9);
+    const clear = distance > 60 || over ? 1 : smooth((distance - widthAt(near) - back) / 9);
     if (clear === 0) return 0;
     const mix = plan.mixAt(x, z);
     let cover = 0, line = 0;
     for (let n = 0; n < mix.length; n++) { cover += mix[n] * plan.landscapes[n].trees.cover; line += mix[n] * plan.landscapes[n].trees.line; }
     const up = groundAt(x, z) - valleyAt(x, z);
-    const clumps = smooth((fbm(x / 210, z / 210, seeds.trees, 3) + 0.9 * (cover - 0.5)) / 0.3 + 0.5);
+    // On the slopes a clearing has a ragged edge, and here and there a few trees stand in it.
+    const wild = smooth((up - 25) / 60), fine = wild && fbm(x / 41, z / 41, seeds.trees, 3);
+    const clumps = Math.max(smooth((fbm(x / 210, z / 210, seeds.trees, 3) + 0.9 * (cover - 0.5) + 0.5 * wild * fine) / (0.3 + 0.25 * wild) + 0.5), 0.42 * wild * smooth(0.4 + 2.2 * fine));
     let open = 1;
     if (distance < 260) for (const p of road.places) open = Math.min(open, smooth((Math.hypot(p.x - x, p.z - z) - 14) / 12));
     const there = clumps * clear * open * (1 - smooth((up - line * 0.8) / (line * 0.3)));

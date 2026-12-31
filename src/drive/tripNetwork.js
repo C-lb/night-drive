@@ -298,7 +298,7 @@ export function createTripNetwork(plan) {
   }
 
   return {
-    segment, nearest, start, open: true, landscape: plan.landscape,
+    segment, has: segments.has, nearest, start, open: true, landscape: plan.landscape,
     lightState: () => 'green', requestGreen() {}, // there are none
     // Seconds of driving from one turn to the next (see planner.js). Junctions are about 200
     // apart: mostly it turns at the next one, and now and then it goes straight on there.

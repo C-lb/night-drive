@@ -48,6 +48,22 @@ export function halfWidth(road, s, side) {
   return lane * (1 + widened(road, way, s)) + shoulder;
 }
 
+// Half the width that a roof over the road leaves free, which is that of the widest road under it: an
+// overtaking lane may begin there. roof: a tunnel or a bridge
+const wide = new WeakMap();
+export function widestIn(road, roof, { from, to } = roof) {
+  if (!wide.has(roof)) {
+    let most = 0;
+    for (let s = from; ; s = Math.min(to, s + 4)) { most = Math.max(most, halfWidth(road, s, 1), halfWidth(road, s, -1)); if (s >= to) break; }
+    wide.set(roof, most);
+  }
+  return wide.get(roof);
+}
+export const mouthOf = half => half + 1.4; // half the width of a tunnel, from one wall to the other
+// The floor of a tunnel goes on behind its walls, and the walls are thicker than that: whoever leans on
+// one, on either side of it, must not stand on what is at the other.
+export const BEHIND = 2.6, WALL = 5.2;     // metres
+
 // The shape of a rise at `along` and `across` from its middle, as shares of its size.
 export const riseShape = (along, across) => (along * along >= 1 || across * across >= 1 ? 0 : (1 - along * along) ** 2 * (1 - across * across) ** 2);
 const reachOver = (height, over) => Math.sqrt(1 - Math.sqrt(over / Math.abs(height)));

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { blinking, createFade, displayOf } from '../src/game/displayState.js';
-import { addressFor, choicesFor, CITIES, loadSettings, QUESTIONS, saveSettings, settle } from '../src/game/settings.js';
+import { addressFor, asked, choicesFor, CITIES, loadSettings, QUESTIONS, saveSettings, settle } from '../src/game/settings.js';
 import { createStalk } from '../src/game/stalk.js';
 import { finishedLooks } from '../src/render/city/looks/index.js';
 
-const FIRST = { city: 'hongkong', driver: 'fsd', streets: 'empty', quality: 'medium' };
+const FIRST = { drive: 'city', landscape: 'rockies', city: 'hongkong', driver: 'fsd', streets: 'empty', quality: 'medium' };
 const box = () => { const kept = new Map(); return { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }; };
 
 describe('settings', () => {
@@ -18,8 +18,16 @@ describe('settings', () => {
     const store = { getItem: () => JSON.stringify({ city: 'hongkong', driver: 'hand', streets: 'light', quality: 'low' }) }, at = 'http://localhost:5320/?seed=3';
     expect(choicesFor(() => store, at).city).toBe('hongkong');
     expect(addressFor(at, 'tokyo')).toBe('http://localhost:5320/?seed=3&city=tokyo');
-    expect(choicesFor(() => store, addressFor(at, 'tokyo'))).toEqual({ city: 'tokyo', driver: 'hand', streets: 'light', quality: 'low' });
+    expect(choicesFor(() => store, addressFor(at, 'tokyo'))).toEqual({ drive: 'city', city: 'tokyo', landscape: 'rockies', driver: 'hand', streets: 'light', quality: 'low' });
     expect(choicesFor(() => store, addressFor(at, 'atlantis')).city).toBe('hongkong');
+  });
+  it('go to a roadtrip and back by the address', () => {
+    const store = box(), at = 'http://localhost:5320/?city=tokyo', trip = addressFor(at, 'tokyo', 'trip');
+    expect(choicesFor(() => store, trip)).toMatchObject({ drive: 'trip', city: 'tokyo', landscape: 'rockies' });
+    saveSettings(() => store, choicesFor(() => store, trip));
+    expect(choicesFor(() => store, 'http://localhost:5320/').drive).toBe('trip');
+    expect(choicesFor(() => store, addressFor(trip, 'hongkong')).drive).toBe('city');
+    expect(asked('trip').map(q => q.name)).toEqual(['drive', 'landscape', 'driver', 'quality']); // no traffic there
   });
   it('work without storage, and with nonsense in it', () => {
     const refuse = () => { throw new Error('SecurityError'); };

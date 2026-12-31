@@ -38,7 +38,9 @@ const target = (name, options) => {
 
 // `shading` is what createShading() returns, and `mirror` what createMirror() does: the road
 // needs the mirror's picture before there is anything to draw.
-export function createPost(renderer, scene, camera, shading, mirror) {
+// `own`: what of GRADE it wants otherwise, and `soft`, how soft the distance is.
+export function createPost(renderer, scene, camera, shading, mirror, own = {}) {
+  const grade = { ...GRADE, soft: SOFT.much, ...own };
   Object.assign(renderer, { toneMapping: NoToneMapping, outputColorSpace: LinearSRGBColorSpace });
   const sceneMrt = mrt({ output, velocity: shading.motion });
   const drawn = target('scene', { depthBuffer: true, count: 2 });
@@ -124,15 +126,15 @@ export function createPost(renderer, scene, camera, shading, mirror) {
   });
 
   // ---- Finish ----
-  const picture = texture(history[0].texture), glow = texture(levels[0].up.texture), fade = uniform(1), exposure = uniform(GRADE.exposure), strength = uniform(BLOOM.strength), sharpen = uniform(0.18);
+  const picture = texture(history[0].texture), glow = texture(levels[0].up.texture), fade = uniform(1), exposure = uniform(grade.exposure), strength = uniform(BLOOM.strength), sharpen = uniform(0.18);
   const finish = pass('finish', () => {
     const at = uv(), get = (x, y) => picture.sample(at.add(vec2(x, y).mul(texel))).level(0).rgb.min(vec3(30));
-    const middle = get(0, 0).toVar(), round = get(1, 0).add(get(-1, 0)).add(get(0, 1)).add(get(0, -1)).mul(0.25), edge = middle.sub(round).mul(mix(sharpen, float(SOFT.much).negate(), smoothstep(SOFT.from, SOFT.full, farAt(at))));
+    const middle = get(0, 0).toVar(), round = get(1, 0).add(get(-1, 0)).add(get(0, 1)).add(get(0, -1)).mul(0.25), edge = middle.sub(round).mul(mix(sharpen, float(grade.soft).negate(), smoothstep(SOFT.from, SOFT.full, farAt(at))));
     const light = middle.add(edge.clamp(middle.mul(-0.4), middle.mul(0.4))).max(0).add(glow.sample(at).level(0).rgb.mul(strength));
-    const off = at.sub(0.5), dim = smoothstep(0.18, 0.62, off.dot(off).mul(1.25)).mul(GRADE.vignette).oneMinus();
+    const off = at.sub(0.5), dim = smoothstep(0.18, 0.62, off.dot(off).mul(1.25)).mul(grade.vignette).oneMinus();
     const toned = agxToneMapping(light.mul(dim), exposure).toVar();
     const shown = sRGBTransferOETF(toned).toVar(), grey = luminance(shown);
-    const rich = mix(vec3(grey), shown, GRADE.saturation), deep = rich.sub(0.42).mul(GRADE.contrast).add(0.42);
+    const rich = mix(vec3(grey), shown, grade.saturation), deep = rich.sub(0.42).mul(grade.contrast).add(0.42);
     return vec4(saturate(deep.sub(0.012)).mul(fade).add(interleavedGradientNoise(screenCoordinate.xy.add(turn.mul(7.238))).sub(0.5).mul(2 * GRAIN)), 1);
   });
 

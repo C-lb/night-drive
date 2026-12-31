@@ -14,6 +14,7 @@ vi.mock('../src/stage.js', () => ({
   }),
 }));
 vi.mock('../src/ui/display.js', () => ({ createDisplay: () => (made.display = { away: false, cards: {}, show() {}, touch() {}, say() {}, update() {}, setAway(on) { this.away = on; } }) }));
+vi.mock('../src/ui/fade.js', () => ({ createFade: () => ({ shown: false, out() {}, in() {} }) }));
 vi.mock('../src/ui/startScreen.js', () => ({ createStartScreen: (_, { onStart, choices }) => { made.start = () => onStart(choices); return { show() {}, hide() {} }; } }));
 vi.mock('../src/ui/pauseScreen.js', () => ({ createPauseScreen: (_, options) => { Object.assign(made, options); return { show() {}, hide() {} }; } }));
 vi.mock('../src/ui/music.js', () => ({ createMusic: () => ({ start() {}, toggle() {}, previous() {}, next() {} }), createMusicCard() {} }));

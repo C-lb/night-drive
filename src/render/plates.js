@@ -9,11 +9,13 @@ const SANS = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu 
 // smallest cars, where they differ. `lines` are [text, height, across, up, squeeze], as parts of the plate.
 export const PLATES = {
   tokyo: { size: [0.33, 0.165], back: 0xe8ebe4, front: 0xe8ebe4, ink: 0x1c5434, bolts: true, firm: { back: 0x1c5434, ink: 0xe8ebe4 }, light: { back: 0xe0ae1c, ink: 0x16181a }, lines: ([place, group, kana, number]) => [[`${place} ${group}`, 0.27, 0.5, 0.8, 1], [kana, 0.24, 0.11, 0.34, 1], [number, 0.56, 0.585, 0.35, 0.76]] },
+  silverpine: { size: [0.305, 0.152], back: 0xe9ece8, front: 0xe9ece8, ink: 0x1f3f63, bolts: true, lines: ([place, number]) => [[place, 0.17, 0.5, 0.84, 1], [number, 0.6, 0.5, 0.42, 0.82]] },
   hongkong: { size: [0.46, 0.105], back: 0xe2b423, front: 0xe9e9e2, ink: 0x101010, lines: ([letters, number]) => [[`${letters} ${number}`, 0.86, 0.5, 0.5, 1]] },
 };
 // The first is the red car's own
 export const NUMBERS = {
   tokyo: [['夜道', '000', 'ん', '00-04'], ['月影', '000', 'へ', '00-17'], ['雨町', '000', 'し', '00-62'], ['灯台', '000', 'お', '00-35'], ['宵坂', '000', 'ん', '00-88'], ['霧浜', '000', 'へ', '00-09'], ['星見', '000', 'し', '00-71'], ['夢野', '000', 'お', '00-26'], ['鈴蘭', '000', 'お', '00-26'], ['夜霧', '000', 'ん', '00-53'], ['波音', '000', 'へ', '00-40'], ['銀杏坂', '000', 'し', '00-97'], ['雪灯', '000', 'お', '00-12'], ['猫町', '000', 'ん', '00-79'], ['風待', '000', 'へ', '00-31']],
+  silverpine: [['SILVERPINE', 'QO 017'], ['SILVERPINE', 'IO 204'], ['SILVERPINE', 'OI 062'], ['SILVERPINE', 'QI 350'], ['SILVERPINE', 'IQ 088'], ['SILVERPINE', 'OQ 109'], ['SILVERPINE', 'QQ 071'], ['SILVERPINE', 'II 426'], ['SILVERPINE', 'OO 053'], ['SILVERPINE', 'QO 240'], ['SILVERPINE', 'IQ 197'], ['SILVERPINE', 'OI 512'], ['SILVERPINE', 'QQ 379'], ['SILVERPINE', 'IO 031'], ['SILVERPINE', 'OQ 066']],
   hongkong: [['QO', '004'], ['IQ', '017'], ['OI', '062'], ['QQ', '035'], ['IO', '088'], ['OQ', '009'], ['QI', '071'], ['II', '026'], ['OO', '053'], ['QO', '040'], ['IQ', '097'], ['OI', '012'], ['QQ', '079'], ['IO', '031'], ['OQ', '066']],
 };
 export const plateOf = look => PLATES[look.vehicles.plate] ?? PLATES.hongkong;
