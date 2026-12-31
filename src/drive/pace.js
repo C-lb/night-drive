@@ -7,8 +7,8 @@
 // brake on, hold it, ease it off so that it is gone just as the speed is right.
 
 export const FEEL = {
-  pull: 1.5,        // m/s², pulling away
-  settle: 0.55,     // per second: how the last of the speed is gained
+  pull: 1.85,       // m/s², pulling away
+  settle: 0.9,      // per second: how the last of the speed is gained
   jerk: 1.5,        // m/s³, how fast the pedals may change what the car does
   plannedJerk: 1.3, // and what slowing is planned with, to leave a little over
   coast: 1.8,       // seconds of holding steady before slowing, not speeding up into it
@@ -85,10 +85,12 @@ export function createPacer() {
     // Be down to `to` within d metres, braking at about `brake` if there is room.
     // If there isn't, it brakes harder: up to FIRM, or as hard as it takes for an
     // emergency, but not at all for a wish. Returns how hard that is, or 0 if
-    // there's no need to begin yet.
-    reach(key, to, d, brake, why, { wish = false, emergency = null } = {}) {
+    // there's no need to begin yet. `sharp`: rather brake suddenly than any harder.
+    reach(key, to, d, brake, why, { wish = false, emergency = null, sharp = false } = {}) {
       if (v <= to && a <= 0 && to > 0) return 0;
-      if (to > 0 && d < 2 * v && v < to + 0.3) { demand(1.2 * (to - v), why); return 0; } // as good as there: settle, don't brake
+      // As good as there: settle, don't brake. While it gains speed, that takes longer, and ends at a higher speed than now.
+      const pull = Math.max(0, a), easing = pull / FEEL.jerk;
+      if (to > 0 && d < (2 + easing) * v && v < to + 0.3) { demand(1.2 * (to - v - pull * easing / 2), why); return 0; }
       const calm = FEEL.plannedJerk;
       let plan = slowing.get(key);
       if (!plan) {
@@ -109,8 +111,8 @@ export function createPacer() {
       // it would be hard otherwise.
       const spare = d - slowingDistance(v, a, to, brake, plan.jerk, plan.soft);
       if (spare > 3 + v / 2) { slowing.delete(key); return 0; } // something else has slowed it
-      while (!wish && plan.jerk < 12 && slowingDistance(v, a, to, Math.max(brake * 1.25, plan.jerk < 3 ? 0 : plan.jerk < 4.9 ? FIRM : 3.5), plan.jerk, plan.soft) > d + 3 * SLACK) {
-        plan.jerk *= 1.4;
+      while (!wish && plan.jerk < 12 && slowingDistance(v, a, to, Math.max(brake * 1.25, plan.jerk < 3 ? 0 : plan.jerk < 4.9 || sharp ? FIRM : 3.5), plan.jerk, plan.soft) > d + 3 * SLACK) {
+        plan.jerk *= sharp ? 1.6 : 1.4;
         plan.soft = Math.min(LET_GO, plan.jerk);
       }
       // A real emergency: then never mind how it feels at the end either.

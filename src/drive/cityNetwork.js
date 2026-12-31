@@ -17,6 +17,8 @@
 //
 // CHOOSING A LANE. Near turns leave from lane 0, cross turns from the innermost
 // lane, and every lane can go straight on. `beside` is null inside a junction.
+// Turns end in whichever lane gives the widest bend, as they are taken as fast as
+// the bend allows.
 //
 // LIGHTS. All junctions have them, so no junction needs rules of priority. Time
 // runs in slots of 12s: 7 green, 3 amber, 2 all red. A cross turn would meet
@@ -27,30 +29,39 @@
 // Then no two open paths ever meet, a driver on green gives way to nobody, and
 // nothing can deadlock. A car that enters slowly on amber may still be on the
 // junction when the next approach turns green, so followers must look before going.
-// Stopping from 60km/h at 2.5 m/s² takes 55.6m, but amber lasts only 50m at that
-// speed. A driver should therefore read lightState(id, time + 3) and brake for
+// Stopping from 80km/h at 2.5 m/s² takes 99m, but amber lasts only 67m at that
+// speed. A driver should therefore read lightState some way ahead and brake for
 // what it says, not wait to see amber.
+//
+// THE PLAYER'S CAR NEVER HAS TO STOP. Every light it asks for in time (requestGreen)
+// is green long before it gets there, and until it is through.
 
 import { createCache } from './cache.js';
-import { makeRng } from './rng.js';
 
 const LANE_STEP = 2, TURN_STEP = 1; // metres between points, at most
-const TURN_SPEED = { min: 15 / 3.6, max: 25 / 3.6 };
-const TURN_SIDEWAYS = 2.2;          // m/s²; the limit is 2.5, this leaves room to steer
+const TURN_SIDEWAYS = 2.85;         // m/s²; the limit is 3, this leaves room to steer
 const KEPT_SEGMENTS = 1024;
 const MISFIT = 8;                   // metres (see nearest)
 
 const GREEN = 7, AMBER = 3, SLOT = 12;
+const CHANGE = SLOT - GREEN; // from the end of one green to the next: amber and all red
 
 // For a car coming up to a light (see requestGreen)
-const NOTICE = 13;      // seconds before arriving that the light starts to change
+// The change takes up to 8 seconds, so the light is green 19 before the car is there. Its driver
+// needs about 7 to see that it needn't brake, and the rest lets a few cars that stood at the
+// light get up to speed ahead of it.
+export const NOTICE = 27; // seconds before arriving that the light starts to change
 const SHORTEST = 3;     // a green that is cut short lasts at least this long
 const SPARE = 2;        // green after the expected arrival
-const LONGEST = 40;     // then the others get a turn, even if the car is still there
-const SERVED = 0.8;     // the share of approaches that turn green
+const LONGEST = 300;    // then the others get a turn, even if the car is still there: a person may have stopped it
+const GONE = 2;         // seconds without a word from a car after which its green may be cut short
 const KEPT_SERVICES = 64;
 const FURTHEST = 60;    // seconds; an eta beyond this is not a car on its way
 const JITTER = 1;       // seconds a clock may slip back without having restarted
+
+// Seconds of driving from one turn to the next that a drive should have: at least, at
+// most, and what it aims for
+const TURN_EVERY = { soonest: 63, latest: 100, target: [66, 92] };
 
 const wrap = (n, m) => ((n % m) + m) % m;
 
@@ -70,8 +81,8 @@ const CROSS_ID = new RegExp(`^cross/${INT}/${INT}/${DIR}/(left|straight|right)/(
 const LIGHT_ID = new RegExp(`^light/${INT}/${INT}/${DIR}$`);
 
 // The shape of a quarter turn of length 1: the bend grows over the first
-// quarter, holds, and fades over the last, so the steering never has to jump.
-const RAMP = 0.25;
+// fifth, holds, and fades over the last, so the steering never has to jump.
+const RAMP = 0.22;
 const PEAK = Math.PI / 2 / (1 - RAMP); // radians per unit of length
 function bendHeading(u) {
   if (u < RAMP) return PEAK * u * u / (2 * RAMP);
@@ -135,7 +146,7 @@ export function createCityNetwork(plan) {
     const start = world(-reachAhead, off);
     const outDir = DIR_NAMES[wrap(d.order + TURNS[turn], 4)], out = DIRS[outDir];
     const outStreet = streetAlong(outDir, i, j);
-    const outLane = turn === 'straight' ? k : turn === nearTurn ? 0 : outStreet.lanes - 1;
+    let outLane = k;
 
     let points, limit = street.limit;
     if (turn === 'straight') {
@@ -144,9 +155,13 @@ export function createCityNetwork(plan) {
     } else {
       // The bend is as wide as the shorter of its two sides allows, with a
       // straight piece on the longer one.
-      const q = TURNS[turn];
-      const endAhead = -q * kerbSide * kerbwards(outStreet, outLane);
-      const ahead = reachAhead + endAhead, side = reachSide - q * off;
+      const q = TURNS[turn], side = reachSide - q * off;
+      const aheadTo = lane => reachAhead - q * kerbSide * kerbwards(outStreet, lane);
+      // The usual lane, or the next one over while that makes the bend wider.
+      const over = turn === nearTurn ? 1 : -1;
+      outLane = turn === nearTurn ? 0 : outStreet.lanes - 1;
+      while (aheadTo(outLane) < side - 0.01 && outLane + over >= 0 && outLane + over < outStreet.lanes) outLane += over;
+      const ahead = aheadTo(outLane), endAhead = ahead - reachAhead;
       const reach = Math.min(ahead, side), length = reach / BEND_REACH;
       const leadIn = some(ahead - reach), leadOut = some(side - reach), turned = d.heading + q * Math.PI / 2;
       const add = (s, forwards, left, heading) => points.push({ ...world(forwards, left), y: 0, heading, s });
@@ -159,7 +174,7 @@ export function createCityNetwork(plan) {
         d.heading + q * bendHeading(n / parts),
       ));
       for (const s of steps(leadOut, LANE_STEP).slice(1)) add(leadIn + length + s, endAhead, off + q * (reach + s), turned);
-      limit = Math.min(TURN_SPEED.max, Math.max(TURN_SPEED.min, Math.sqrt(TURN_SIDEWAYS * length / PEAK)));
+      limit = Math.min(street.limit, Math.sqrt(TURN_SIDEWAYS * length / PEAK));
     }
     return {
       id, points, limit, kind: 'junction', turn,
@@ -259,27 +274,35 @@ export function createCityNetwork(plan) {
     if (!m) throw new Error(`No such light: ${id}`);
     const i = +m[1], j = +m[2], { crossTurns, seed } = plan.junction(i, j);
     // Neighbouring junctions are a slot apart, so that a car moving with the
-    // lights tends to stay with them.
+    // lights tends to stay with them. The light a drive starts at is green to begin with.
     return {
       key: `${i}/${j}`, order: DIRS[m[3]].order, phases: crossTurns ? 4 : 2,
-      shift: i + j + (crossTurns && seed & 1 ? 2 : 0),
+      shift: i + j + (crossTurns && seed & 1 && (i || j) ? 2 : 0),
     };
   }
   // Which approaches a slot opens, as the order of the first of them.
   const openIn = (light, slot) => wrap(slot + light.shift, light.phases);
   const colour = since => (since < GREEN ? 'green' : since < GREEN + AMBER ? 'amber' : 'red');
 
-  // Junctions that change their timing for an approaching car, one change each.
-  // Only requestGreen writes here. The usual cycle shows until `begins`; the
-  // other approaches' green is cut at `cut`, if they have one; this one's runs
-  // from `start` to the usual end of green in slot `last`; and once that slot is
-  // over the usual cycle shows again. No new favour begins before `free`.
+  // Junctions that change their timing for an approaching car. Only requestGreen writes
+  // here. The usual cycle shows until `begins` and from `until`, the end of a slot. Between
+  // them its greens are the `spans`: {group, start, end}, each followed by its amber and all
+  // red before the next. The first is what the usual cycle showed. `asked` is when the car
+  // it's for last spoke up. No new favour begins before `free`.
   const services = new Map();
   let now = -Infinity; // the latest time of any request
 
-  // The slot whose usual green outlasts a time.
-  const slotGreenUntil = time => Math.ceil((time - GREEN) / SLOT);
-  const isOver = service => now >= (service.last + 1) * SLOT;
+  // The first usual end of green that is not before a time: from there the usual cycle can go on.
+  const greenUntil = time => Math.ceil((time - GREEN) / SLOT) * SLOT + GREEN;
+  const isOver = service => now >= service.until;
+
+  // Has a service's last green run on until a time or a little later, but not for ever.
+  function keepGreen(service, time, phases) {
+    const span = service.spans.at(-1), most = span.start + LONGEST;
+    span.end = Math.max(span.end ?? 0, greenUntil(Math.min(time, most)));
+    service.until = span.end + CHANGE;
+    service.free = service.until + (time > most ? phases * SLOT : 0);
+  }
 
   function makeRoom() {
     if (services.size < KEPT_SERVICES) return true;
@@ -294,18 +317,21 @@ export function createCityNetwork(plan) {
   }
 
   // Asks for a light to be green when a car gets there, eta seconds from `time`,
-  // which must be the present. Once is enough, best as the car passes the stop
-  // line before, since short blocks leave little time to change. Asking again is
-  // harmless, and holds the green for a car that is slower than it said.
+  // which must be the present. Once is enough, best NOTICE seconds ahead or more,
+  // which is several short blocks away. Asking again is harmless, corrects the eta
+  // until the light starts to change, and then holds the green for a car that is
+  // slower than it said.
   //
-  // About four lights in five oblige (the seed picks which), by way of a proper
-  // amber and all red for the others. A junction does one favour at a time, then
-  // a full round of its usual cycle; requests that don't fit in are ignored.
+  // Every light obliges, by way of a proper amber and all red for the others, within 8 seconds
+  // of starting to change. A junction does one favour at a time, but when the car it was for
+  // hasn't asked for GONE seconds (it is through, or has turned round), the next needn't wait.
+  // A car that holds a green for LONGEST has had its turn: then comes a full round of the
+  // usual cycle. Requests that don't fit in are ignored.
   //
   // A request more than a second earlier than the last one means the clock has
   // started again, and everything asked before that is forgotten.
   function requestGreen(lightId, eta, time) {
-    const light = readLight(lightId), group = light.order % light.phases;
+    const light = readLight(lightId), { phases } = light, group = light.order % phases;
     if (!Number.isFinite(time)) return; // it would spoil `now` for every later request
     if (time < now - JITTER) {
       services.clear();
@@ -313,17 +339,22 @@ export function createCityNetwork(plan) {
     }
     now = Math.max(now, time);
     if (!(eta >= 0 && eta <= FURTHEST)) return;
-    if (makeRng(`${plan.seed}/${style.id}/served/${lightId}`)() >= SERVED) return;
 
     const arrival = now + eta, begins = Math.max(now, arrival - NOTICE);
     const old = services.get(light.key);
     if (old && now >= old.begins && !isOver(old)) {
-      // Stay green, always to the end of a slot, so that the usual cycle can
-      // carry on from there with its amber and all red complete.
-      if (old.group === group && eta <= NOTICE && now < old.last * SLOT + GREEN) {
-        old.last = Math.max(old.last, slotGreenUntil(Math.min(arrival + SPARE, old.start + LONGEST)));
-        old.free = (old.last + 1 + light.phases) * SLOT;
+      const span = old.spans.at(-1);
+      if (span.group === group && now < span.end) { // stay green
+        old.asked = now;
+        if (eta <= NOTICE) keepGreen(old, arrival + SPARE, phases);
+        return;
       }
+      const wanted = span.group !== group && now < old.asked + GONE;
+      if (wanted || begins > now || now < span.start || old.free > old.until) return;
+      if (now < span.end) span.end = Math.max(now, span.start + SHORTEST);
+      old.spans = [...old.spans.slice(-3), { group, start: span.end + CHANGE }];
+      old.asked = now;
+      keepGreen(old, Math.max(arrival + SPARE, span.end + CHANGE + SHORTEST), phases);
       return;
     }
     // Nothing of an old one is showing, so it can be replaced: by a better guess
@@ -336,39 +367,31 @@ export function createCityNetwork(plan) {
     }
     if (!makeRoom()) return;
 
-    const slot = Math.floor(begins / SLOT), since = begins - slot * SLOT;
-    let start, cut = null;
-    if (since >= GREEN) start = (slot + 1) * SLOT;               // take the next slot
-    else if (openIn(light, slot) === group) start = slot * SLOT; // already green
+    const slot = Math.floor(begins / SLOT), usual = { group: openIn(light, slot), start: slot * SLOT, end: slot * SLOT + GREEN };
+    const service = { group, begins, earliest: free, asked: now, spans: [usual] };
+    if (usual.group === group && begins < usual.end) usual.end = null; // already green
     else {
-      cut = Math.max(begins, slot * SLOT + SHORTEST);
-      start = cut + SLOT - GREEN;
+      if (begins < usual.end) usual.end = Math.max(begins, usual.start + SHORTEST);
+      service.spans.push({ group, start: usual.end + CHANGE });
     }
-    const last = slotGreenUntil(Math.max(arrival + SPARE, start + SHORTEST));
-    services.set(light.key, {
-      group, begins, cut, start, last, earliest: free, free: (last + 1 + light.phases) * SLOT,
-    });
+    keepGreen(service, Math.max(arrival + SPARE, service.spans.at(-1).start + SHORTEST), phases);
+    services.set(light.key, service);
   }
 
   // 'green', 'amber' or 'red' at any time, past or future. Only reads. The answer
   // for a later time is what will show then, unless another request changes it.
   function lightState(lightId, time) {
-    const light = readLight(lightId), service = services.get(light.key);
-    const slot = Math.floor(time / SLOT);
-    let open = openIn(light, slot), since = time - slot * SLOT;
-    if (service && time >= service.begins && slot <= service.last) {
-      if (time >= service.start) {
-        open = service.group;
-        since = slot < service.last ? 0 : since;
-      } else if (service.cut !== null && time >= service.cut) {
-        since = GREEN + time - service.cut;
-      }
+    const light = readLight(lightId), service = services.get(light.key), group = light.order % light.phases;
+    if (service && time >= service.begins && time < service.until) {
+      const span = service.spans.find(s => time < s.end + CHANGE);
+      return span.group !== group || time < span.start ? 'red' : time < span.end ? 'green' : time < span.end + AMBER ? 'amber' : 'red';
     }
-    return open === light.order % light.phases ? colour(since) : 'red';
+    const slot = Math.floor(time / SLOT);
+    return openIn(light, slot) === group ? colour(time - slot * SLOT) : 'red';
   }
 
   return {
-    segment, nearest, lightState, requestGreen,
+    segment, nearest, lightState, requestGreen, turnEvery: TURN_EVERY,
     // A little way along a lane by the kerb, near the origin.
     start: () => ({ id: 'lane/0/0/+z/0', s: 5 }),
     cached: () => segments.size,
@@ -379,8 +402,9 @@ export function createCityNetwork(plan) {
 const some = length => (length < 0.01 ? 0 : length);
 
 // 0 to length in even steps of at most `step`, both ends included. Just [0] for no length.
+// A bend's ends are only worked out to a millionth of a metre, hence a bit under `step`.
 function steps(length, step) {
-  const parts = Math.ceil(length / step);
+  const parts = length && Math.ceil(length / step + 1e-6);
   return Array.from({ length: parts + 1 }, (_, n) => (parts ? length * n / parts : 0));
 }
 

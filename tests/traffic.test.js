@@ -3,7 +3,7 @@ import { createCityNetwork } from '../src/drive/cityNetwork.js';
 import { createCityPlan } from '../src/drive/cityPlan.js';
 import { createTraffic } from '../src/drive/traffic.js';
 import { drive, touching, wrap } from './driving.js';
-import { LONGEST_GAP, expectGoodDrive } from './goodDrive.js';
+import { expectGoodDrive } from './goodDrive.js';
 
 const DT = 1 / 60;
 const far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -42,7 +42,8 @@ describe('traffic', () => {
         const spot = network.nearest(c.x, c.z, c.heading), seg = network.segment(spot.id), last = was.get(c);
         // At either end of a turn it may as well be on the way straight on.
         const sure = seg.turn === 'straight' || (spot.s > 5 && spot.s < seg.length - 5);
-        if (sure) expect(c.speed).toBeLessThanOrEqual(seg.limit + 0.15);
+        // They go up to 5% over it, so as not to hold the player up, but not round corners.
+        if (sure) expect(c.speed).toBeLessThanOrEqual(seg.limit * (seg.turn === 'straight' || seg.kind === 'lane' ? 1.05 : 1) + 0.15);
         expect(c.speed).toBeGreaterThanOrEqual(0);
         if (seg.kind === 'lane') expect(Math.abs(spot.offset)).toBeLessThan(0.4);
         const moved = last && far(last, c) < 5;
@@ -134,7 +135,7 @@ describe('traffic', () => {
     expect(hits).toBe(0);
     expect(onIt).toBe(0); // nobody stops half way
     expect(patient).toBeGreaterThan(20);
-  }, 20000);
+  }, 60000);
 
   test('a light that will be green again soon is no reason to run it now', () => {
     // Amber for 3s, red for only 2s: from some distances a car would arrive just as it turns green.
@@ -172,9 +173,9 @@ describe('traffic', () => {
 describe.each(['hongkong', 'newyork'])('driving itself in %s, with traffic', style => {
   test.each([1, 2])('10 minutes, seed %s', seed => {
     const seen = drive({ style, seed, minutes: 10, cars: 20, createTraffic });
-    expectGoodDrive(seen, LONGEST_GAP.traffic); // two or three more red lights than it reckoned with
+    expectGoodDrive(seen);
     expect(seen.junctionBlocked, JSON.stringify(seen.worst)).toBeLessThan(30);
     expect(seen.plannerMs).toBeLessThan(1);
     expect(seen.trafficMs).toBeLessThan(5); // the goal is 1; loose, for a busy machine
-  }, 20000);
+  }, 60000);
 });

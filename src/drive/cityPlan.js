@@ -10,8 +10,9 @@ import { createCache } from './cache.js';
 import { styleById } from './cityStyles.js';
 import { makeRng } from './rng.js';
 
-const CORNER_RADIUS = 7; // the kerb's, at the corners of a block
-const SETBACK = 10.5;    // from the crossing street's kerb to the stop line: the corner, then a zebra crossing
+const CORNER_RADIUS = 8; // the kerb's, at the corners of a block
+const SETBACK = 12.5;    // from the crossing street's kerb to the stop line: the corner, then a zebra crossing. It is also
+                         // what makes corners wide enough to take at 20km/h or more
 
 const mod = (n, m) => ((n % m) + m) % m;
 

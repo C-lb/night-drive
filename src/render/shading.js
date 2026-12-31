@@ -5,8 +5,8 @@
 // along with the car in steps of the grid's period. So patterns that follow a place have
 // to repeat within that period.
 
-import { Matrix4, NodeMaterial, Vector2, Vector3 } from 'three/webgpu';
-import { Fn, abs, cameraPosition, clamp, dot, exp, float, fract, interleavedGradientNoise, max, min, mix, mrt, normalize, positionWorld, pow, renderGroup, saturate, screenCoordinate, sin, smoothstep, texture, texture3D, uniform, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { Matrix4, NodeMaterial, Vector2, Vector3, Vector4 } from 'three/webgpu';
+import { Fn, Loop, abs, cameraPosition, clamp, dot, exp, float, fract, interleavedGradientNoise, max, min, mix, mrt, normalize, positionWorld, pow, renderGroup, saturate, screenCoordinate, sin, smoothstep, step, texture, texture3D, uniform, uniformArray, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { CELL_UP, linear, PERIOD, UP } from './city/lightGrid.js';
 
 export { PERIOD };
@@ -19,12 +19,16 @@ export const falling = (low, high, v) => smoothstep(low, high, v).oneMinus();
 export const hash1 = Fn(([a]) => fract(sin(a.mul(91.3458)).mul(4745.5453)));
 export const hash2 = Fn(([a]) => fract(sin(dot(a, vec2(12.9898, 78.233))).mul(4375.5453)));
 
+const HOT = 1.6;  // how much brighter the car's beam is at its top than below
+const ROOFS = 24; // that the rain is kept out by at once
+
 export function createShading({ look, light, noise, around, lamp }) {
   const { sky } = look;
   // One buffer for all of them, sent once a render and not for every object
   const shared = (...args) => uniform(...args).setGroup(renderGroup);
   const u = {
     time: shared(0), frame: shared(0), mirror: shared(0), // 1 while the reflection is drawn
+    mirrorView: shared(new Matrix4()), // from the world to the reflection's picture (mirror.js)
     projection: shared(new Matrix4()), before: shared(new Matrix4()), // the camera's, without its jitter, now and a frame ago
     headAt: shared(new Vector3(0, -100, 0)), headTo: shared(new Vector3(0, 0, 1)), head: shared(1),
     tailAt: shared(new Vector3(0, -100, 0)), brake: shared(0), carAt: shared(new Vector3(0, -100, 0)), carTo: shared(new Vector2(0, 1)),
@@ -41,17 +45,22 @@ export function createShading({ look, light, noise, around, lamp }) {
   const airColour = Fn(([dir]) => mix(lin(sky.low), lin(sky.high), pow(saturate(dir.y.mul(1.5)), 0.55)));
 
   // The car's lamps: a wide low beam with a sharp top
-  const beam = Fn(([p, n]) => {
+  // What reaches p from them, for a surface that faces them. Just under the top it is strongest.
+  // `low` and `high` are the slopes its top edge fades between, and `hot` how much brighter it is there.
+  const lampBeam = (low, high, hot) => Fn(([p]) => {
     const to = p.sub(u.headAt).toVar(), along = dot(to, u.headTo).toVar(), right = vec3(u.headTo.z.negate(), 0, u.headTo.x);
     const side = dot(to, right).div(max(along, 0.1)), up = to.y.div(max(along, 0.1));
-    const shape = exp(side.mul(side).mul(-5)).mul(falling(-0.03, 0.035, up)).mul(smoothstep(-0.42, -0.1, up).mul(0.9).add(0.1));
-    const far = dot(to, to), facing = saturate(dot(n, normalize(to).negate()));
-    return lin(0xfff3e0).mul(shape.mul(smoothstep(0.2, 1.4, along)).mul(facing).mul(float(1150).div(far.add(40))).mul(falling(25, 75, along)).mul(u.head));
+    const shape = exp(side.mul(side).mul(-5)).mul(falling(low, high, up)).mul(smoothstep(-0.42, -0.1, up).mul(0.9).add(0.1)).mul(hot ? smoothstep(-0.13, -0.035, up).mul(hot).add(1) : 1);
+    const far = dot(to, to);
+    return lin(0xfff3e0).mul(shape.mul(smoothstep(0.2, 1.4, along)).mul(float(1150).div(far.add(40))).mul(falling(25, 75, along)).mul(u.head));
   });
+  // On what stands up the edge is softer, or it would lie as a white band across the car ahead.
+  const beamAt = lampBeam(-0.03, 0.035, HOT), softBeam = lampBeam(-0.12, 0.07, 0);
+  const beam = (p, n) => softBeam(p).mul(saturate(dot(n, normalize(u.headAt.sub(p)))));
   // Gone within a few metres behind the bumper: they are small lamps, and there is other light.
   const brakeGlow = Fn(([p, n]) => {
     const to = u.tailAt.sub(p).toVar(), far = dot(to, to), behind = dot(vec2(u.carTo.x, u.carTo.y), to.xz.div(pow(far, 0.5)));
-    return vec3(1, 0.07, 0.02).mul(u.brake.mul(0.75).add(0.25)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.75))).mul(float(3.2).div(far.add(0.9))).mul(exp(far.mul(-0.5)));
+    return vec3(1, 0.07, 0.02).mul(u.brake.mul(0.92).add(0.08)).mul(saturate(dot(n, normalize(to)).mul(0.8).add(0.2))).mul(saturate(behind.mul(1.5).add(0.75))).mul(float(3.2).div(far.add(0.9))).mul(exp(far.mul(-0.5)));
   });
 
   // The town's glow in the haze round tall buildings, above the light of the streets
@@ -63,7 +72,9 @@ export function createShading({ look, light, noise, around, lamp }) {
     const from = p.add(n.mul(1.7)).toVar(), all = lightAt(from).toVar();
     // The lights of many signs add up to beige. On walls some of what they share, which is
     // white, is left out, so that the strongest colour shows.
-    const white = min(all.x, min(all.y, all.z)).mul(abs(n.y).oneMinus()).mul(sky.vivid ?? 0);
+    // `vividGround` does the same for what lies flat.
+    const upright = abs(n.y).oneMinus(), much = sky.vividGround ? mix(float(sky.vividGround), float(sky.vivid ?? 0), upright) : upright.mul(sky.vivid ?? 0);
+    const white = min(all.x, min(all.y, all.z)).mul(much);
     return lamp.shaded(all.sub(white).mul(white.div(max(all.x, max(all.y, all.z)).add(0.001)).add(1)), p, from, n, u.street).add(fromSky.mul(u.ambient)).add(beam(p, n)).add(brakeGlow(p, n));
   });
 
@@ -76,15 +87,37 @@ export function createShading({ look, light, noise, around, lamp }) {
   // The same for things close to the car, which see real reflections
   const seenByCar = Fn(([p, dir, blur]) => mix(around.seen(p, dir, blur), seenAlong(p, dir), smoothstep(16, 34, p.sub(u.carAt).length())));
 
+  // The light of the streets caught in `reach` metres of mist along dir
+  const caughtAlong = Fn(([dir, reach]) => {
+    const caughtAt = n => lightAt(cameraPosition.add(dir.mul(reach.mul(grain.add(n).div(3)))));
+    return caughtAt(0).add(caughtAt(1)).add(caughtAt(2)).div(3).min(vec3(2)).mul(reach.mul(0.0019)).mul(u.inscatter);
+  });
+
   // The air between p and the eye, with the light of the streets caught in it
   const throughAir = Fn(([colour, p, share]) => {
     const to = p.sub(cameraPosition).toVar(), far = to.length().toVar(), dir = to.div(far).toVar();
-    const clear = exp(far.mul(u.haze).negate().mul(far.mul(u.haze).mul(0.55).add(0.75))).toVar();
-    const reach = far.min(100), caughtAt = n => lightAt(cameraPosition.add(dir.mul(reach.mul(grain.add(n).div(3)))));
-    const caught = caughtAt(0).add(caughtAt(1)).add(caughtAt(2)).div(3);
+    // Mist lies low, so there is more of it along the street than up between the roofs.
+    const thick = far.mul(u.haze).mul(falling(2, 45, p.y.add(cameraPosition.y).mul(0.5)).mul(0.7).add(0.65)).toVar();
+    const clear = exp(thick.negate().mul(thick.mul(0.55).add(0.75))).toVar();
     const air = airColour(dir).toVar();
-    const seen = mix(air, colour, clear).add(caught.min(vec3(2)).mul(reach.mul(0.0024)).mul(u.inscatter));
+    const seen = mix(air, colour, clear).add(caughtAlong(dir, far.min(100)));
     return mix(air, seen, share);
+  });
+
+  // Roofs near the eye: the middle, the turn, and half the width and length and the height of the top
+  const roofs = [0, 1].map(() => uniformArray(Array.from({ length: ROOFS }, () => new Vector4()))), roofCount = uniform(0, 'int');
+  const setRoofs = list => {
+    roofCount.value = Math.min(list.length, ROOFS);
+    list.slice(0, ROOFS).forEach(({ x, z, yaw, w, l, high }, n) => { roofs[0].array[n].set(x, z, Math.cos(yaw), Math.sin(yaw)); roofs[1].array[n].set(w / 2, l / 2, high, 0); });
+  };
+  // 1 where the sky is open above p, and 0 under a roof
+  const openAbove = Fn(([p]) => {
+    const open = float(1).toVar();
+    Loop(roofCount, ({ i }) => {
+      const at = roofs[0].element(i), size = roofs[1].element(i), d = p.xz.sub(at.xy), x = abs(d.x.mul(at.z).sub(d.y.mul(at.w))), z = abs(d.x.mul(at.w).add(d.y.mul(at.z)));
+      open.mulAssign(step(x, size.x).mul(step(z, size.y)).mul(step(p.y, size.z)).oneMinus());
+    });
+    return open;
   });
 
   // `appear` lets a piece of the city come out of the haze: main.js sets it for each mesh.
@@ -113,7 +146,7 @@ export function createShading({ look, light, noise, around, lamp }) {
     return now.xy.div(now.w).sub(then.xy.div(then.w)).mul(vec2(0.5, -0.5));
   };
 
-  return { u, look, grain, noiseAt, lightAt, lightOn, brakeGlow, aloft, seenAlong, seenByCar, airColour, throughAir, beam, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
+  return { u, look, grain, noiseAt, lightAt, lightOn, brakeGlow, aloft, seenAlong, seenByCar, airColour, caughtAlong, throughAir, beam, beamAt, setRoofs, openAbove, appear, material, caster: lamp.caster, motion: motionOf(positionWorld) };
 }
 
 // Turns [x, y, z] about X by pitch and then about Y by yaw, as in city/content.js

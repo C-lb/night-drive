@@ -4,6 +4,7 @@
 import { DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry } from 'three/webgpu';
 import { Fn, abs, attribute, cameraPosition, float, fract, mix, normalize, positionWorld, select, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
 import { makeRng } from '../../drive/rng.js';
+import { CARS } from './furniture.js';
 import { falling, flat, leaning, lin, turn } from '../shading.js';
 
 const instanced = (room, size) => new InstancedBufferAttribute(new Float32Array(room * size), size).setUsage(DynamicDrawUsage);
@@ -104,15 +105,21 @@ export function createSteam(shading, room = 60 * PUFFS) {
 }
 const fract01 = v => v - Math.floor(v);
 
-// The soft dark where cars and posts stand. a: middle and yaw. b: width, length, how dark, share.
+// The soft dark where things stand, which reaches further round broad ones. a: middle and yaw. b: width, length, how dark, share.
 // lean: how the ground rises to the left and ahead, metres a metre
-const SOFT = 0.34;
-export function createContacts(shading, room = 900) {
-  const lean = attribute('lean', 'vec2'), size = varying(b.xy), at = varying(local.xz.mul(b.xy.add(SOFT * 2)));
-  const alpha = () => { const out = abs(at).sub(size.mul(0.5)); return falling(-0.2, SOFT, out.max(0).length().add(out.x.max(out.y).min(0))).mul(varying(b.z.mul(b.w))); }; // from the distance to its edge
-  const material = shading.material('contacts', { position: turn(leaning(vec3(local.x.mul(b.x.add(SOFT * 2)), 0, local.z.mul(b.y.add(SOFT * 2))), lean), a.w, float(0)).add(a.xyz), shade: Fn(() => vec3(0)), air: false, transparent: true, depthWrite: false, alpha });
+export function createContacts(shading, room = 2400) {
+  const lean = attribute('lean', 'vec2'), reach = b.x.min(b.y).mul(0.7).add(0.12).min(0.5), soft = varying(reach), wide = b.xy.add(reach.mul(2)), size = varying(b.xy), at = varying(local.xz.mul(wide));
+  const alpha = () => { const out = abs(at).sub(size.mul(0.5)); return falling(-0.02, soft, out.max(0).length().add(out.x.max(out.y).min(0))).pow(1.5).mul(varying(b.z.mul(b.w))); }; // from the distance to its edge
+  const material = shading.material('contacts', { position: turn(leaning(vec3(local.x.mul(wide.x), 0, local.z.mul(wide.y)), lean), a.w, float(0)).add(a.xyz), shade: Fn(() => vec3(0)), air: false, transparent: true, depthWrite: false, alpha });
   Object.assign(material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const p = pool('contacts', new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, room, { lean: instanced(room, 2) });
   p.mesh.renderOrder = 3;
   return p;
+}
+
+// The dark under cars. If there are ever too many, parked ones go without, never those that drive.
+export function createCarShadows(shading, room = 900) {
+  const contacts = createContacts(shading, room);
+  const under = ({ x, y = 0, z, yaw, kind, share = 1, lean }) => [[x, y + 0.02, z, yaw], [CARS[kind].width - 0.16, CARS[kind].length - 0.2, 0.85, share], lean];
+  return { ...contacts, set: ({ driving, parked }) => contacts.set([...driving, ...parked].map(under)) };
 }

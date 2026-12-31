@@ -4,6 +4,9 @@
 // Most are drawn on a surface: a function from two coordinates and a height above it
 // to a point. plane() makes a flat one. Seen from above, the first coordinate runs to
 // the right and the second away from you. Outlines are lists of [a, b] on one.
+//
+// A shape may bring its own normals, and marks: two numbers a corner that say where it lies
+// on a picture. The rest get theirs in numbersOf().
 
 import { BufferAttribute, BufferGeometry } from 'three/webgpu';
 
@@ -122,40 +125,75 @@ export function block(corners) {
 export const box = (w, h, d, x, y, z) => block([-h / 2, h / 2].flatMap(up =>
   [[-w, -d], [w, -d], [w, d], [-w, d]].map(([a, b]) => [x + a / 2, y + up, z + b / 2])));
 
+export const withNormals = (shape, normals, marks) => Object.assign(shape, { normals, marks: marks?.length ? marks : undefined });
+// A picture laid on a shape: `at` gives [across, up], 0 to 1, for a point.
+export const marked = (shape, at) => {
+  const marks = [];
+  for (let i = 0; i < shape.length; i += 3) marks.push(...at(shape.slice(i, i + 3)));
+  return Object.assign(shape, { marks });
+};
+
+const LAST_FIRST = [0, 6, 3];
+const flipped = list => { const other = []; for (let i = 0; i < list.length; i += 9) for (const k of LAST_FIRST) other.push(-list[i + k], list[i + k + 1], list[i + k + 2]); return other; };
 // The same on the other side of the car.
 export function mirrored(shape) {
-  const other = [];
-  for (let i = 0; i < shape.length; i += 9) for (const k of [0, 6, 3]) other.push(-shape[i + k], shape[i + k + 1], shape[i + k + 2]);
+  const other = flipped(shape), { normals, marks } = shape;
+  if (normals) other.normals = flipped(normals);
+  if (marks) { other.marks = []; for (let i = 0; i < marks.length; i += 6) for (const k of [0, 4, 2]) other.marks.push(marks[i + k], marks[i + k + 1]); }
   return other;
 }
 export const both = shape => [...shape, ...mirrored(shape)];
+export const pairs = shapes => shapes.flatMap(shape => [shape, mirrored(shape)]);
 
-// One geometry from many shapes. Normals are shared across gentle edges, and big faces
-// count for more, so that a bevel is shaded round while the panel beside it stays flat.
-export function geometryOf(shapes) {
-  const all = shapes.flat(), faces = [], meeting = new Map();
-  for (let i = 0; i < all.length; i += 9) {
-    const corners = [0, 3, 6].map(k => all.slice(i + k, i + k + 3)), [a, b, c] = corners;
-    const normal = cross(minus(b, a), minus(c, a)), size = Math.hypot(...normal);
+// Everything about the corners of many shapes: {position, normal, mark}. Where a shape has
+// no normals they are shared across gentle edges, and big faces count for more, so that a
+// bevel is shaded round while the panel beside it stays flat. Without marks a corner gets
+// its place in metres, seen from the side its face is turned to most.
+export function numbersOf(shapes) {
+  const position = [], normal = [], mark = [], faces = [], meeting = new Map();
+  for (const shape of shapes) for (let i = 0; i < shape.length; i += 9) {
+    const corners = LAST_FIRST.map((_, k) => [shape[i + k * 3], shape[i + k * 3 + 1], shape[i + k * 3 + 2]]), [a, b, c] = corners;
+    const across = cross(minus(b, a), minus(c, a)), size = Math.hypot(...across);
     if (size < 1e-9) continue; // shut to nothing, such as at the tip of a cone
-    const face = { corners, normal, unit: normal.map(v => v / size), keys: corners.map(p => p.map(v => Math.round(v * 1e4)).join()) };
+    const face = { corners, normal: across, unit: across.map(v => v / size), own: shape.normals?.slice(i, i + 9), marks: shape.marks?.slice(i / 3 * 2, i / 3 * 2 + 6) };
     faces.push(face);
+    if (face.own) continue;
+    face.keys = corners.map(p => p.map(v => Math.round(v * 1e4)).join());
     for (const key of face.keys) {
       if (!meeting.has(key)) meeting.set(key, []);
       meeting.get(key).push(face);
     }
   }
-  const positions = new Float32Array(faces.length * 9), normals = new Float32Array(faces.length * 9);
-  faces.forEach(({ corners, unit, keys }, i) => keys.forEach((key, k) => {
-    const sum = [0, 0, 0];
-    for (const other of meeting.get(key)) if (dot(unit, other.unit) > CREASE) for (let j = 0; j < 3; j++) sum[j] += other.normal[j];
-    const length = Math.hypot(...sum);
-    positions.set(corners[k], i * 9 + k * 3);
-    normals.set(sum.map(v => v / length), i * 9 + k * 3);
-  }));
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  for (const { corners, unit, own, keys, marks } of faces) {
+    const [i, j, k] = unit.map(Math.abs), seen = i > j && i > k ? [2, 1] : j > k ? [0, 2] : [0, 1];
+    corners.forEach((p, n) => {
+      position.push(...p);
+      mark.push(...(marks ? marks.slice(n * 2, n * 2 + 2) : seen.map(axis => p[axis])));
+      if (own) { normal.push(...own.slice(n * 3, n * 3 + 3)); return; }
+      const sum = [0, 0, 0];
+      for (const other of meeting.get(keys[n])) if (dot(unit, other.unit) > CREASE) for (let m = 0; m < 3; m++) sum[m] += other.normal[m];
+      const length = Math.hypot(...sum);
+      normal.push(...sum.map(v => v / length));
+    });
+  }
+  return { position, normal, mark };
+}
+
+// Corners that are alike in everything are kept once. lists: {name: [size, numbers]}
+export function indexed(lists, geometry = new BufferGeometry()) {
+  const entries = Object.entries(lists), count = entries[0][1][1].length / entries[0][1][0], known = new Map(), kept = [], index = [];
+  for (let n = 0; n < count; n++) {
+    const key = entries.map(([, [size, from]]) => { let text = ''; for (let k = 0; k < size; k++) text += `${Math.round(from[n * size + k] * 2e4)},`; return text; }).join('');
+    if (!known.has(key)) { known.set(key, kept.length); kept.push(n); }
+    index.push(known.get(key));
+  }
+  geometry.setIndex(index);
+  for (const [name, [size, from]] of entries) geometry.setAttribute(name, new BufferAttribute(Float32Array.from({ length: kept.length * size }, (_, n) => from[kept[Math.floor(n / size)] * size + n % size]), size));
+  return geometry;
+}
+
+export function geometryOf(shapes) {
+  const { position, normal, mark } = numbersOf(shapes), geometry = indexed({ position: [3, position], normal: [3, normal], mark: [2, mark] });
   geometry.computeBoundingSphere();
   return geometry;
 }

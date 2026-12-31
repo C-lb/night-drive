@@ -11,6 +11,7 @@ import { buildOverhead } from './overhead.js';
 import { buildSigns } from './signs.js';
 import { blockBounds, buildStreets, streetsOf } from './streets.js';
 import { diceFor } from './dice.js';
+import { feetOf, roofsOf } from './standing.js';
 
 //
 // heightAt(x, z) is the height of the ground in the world.
@@ -25,7 +26,14 @@ export function* buildPiece(plan, i, j, look, heightAt = LEVEL) {
   yield* buildFurniture(plan, i, j, look, content, sites, bounds);
   yield* buildOverhead(plan, i, j, look, content);
   steam(plan, i, j, look, content);
-  return Object.assign(content, { sites, bounds });
+  yield;
+  return Object.assign(content, { sites, bounds, feet: feetOf(content), roofs: roofsOf(content) });
+}
+
+// What the city needs of a piece after its boxes and signs have gone to the graphics card.
+// `posts` and `cars` also stop the player's car (solids.js).
+export function keptOf({ bounds, lights, feet, roofs, posts, cars, trees, steam, signals }) {
+  return { bounds, posts, cars, planted: trees, puffs: steam, lamps: signals, standing: feet, roofs, street: lights.filter(l => l.lamp) };
 }
 
 function steam(plan, i, j, look, content) {

@@ -3,6 +3,7 @@
 
 export const CITIES = [
   { value: 'hongkong', label: 'Hong Kong', speed: { unit: 'km/h', per: 3.6 } },
+  { value: 'tokyo', label: 'Tokyo', speed: { unit: 'km/h', per: 3.6 } },
 ];
 
 export const QUESTIONS = [
@@ -23,6 +24,9 @@ export function settle(choices) {
 export function loadSettings(getStorage) {
   try { return settle(JSON.parse(getStorage().getItem(KEY))); } catch { return settle(null); }
 }
+// What to start with: the city in the address, where picking one puts it, and the rest as it was saved
+export const choicesFor = (getStorage, address) => { const saved = loadSettings(getStorage), city = new URL(address).searchParams.get('city'); return settle({ ...saved, city: CITIES.some(c => c.value === city) ? city : saved.city }); };
+export function addressFor(address, city) { const url = new URL(address); url.searchParams.set('city', city); return url.href; }
 export function saveSettings(getStorage, choices) {
   try { getStorage().setItem(KEY, JSON.stringify(settle(choices))); return true; } catch { return false; }
 }

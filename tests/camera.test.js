@@ -19,6 +19,13 @@ describe('the camera', () => {
     settle(view, state({ speed: 6, steer: 0.3 }));
     expect(headingOf(view)).toBeLessThan(-0.08);
   });
+  it.each([0, 4, 14, 25])('shows the whole back of the car at %i m/s', speed => {
+    const view = createCamera();
+    settle(view, state({ speed }));
+    view.camera.updateProjectionMatrix();
+    view.camera.updateMatrixWorld();
+    expect(new Vector3(0, 0, -2.2).project(view.camera).y).toBeGreaterThan(-0.97); // where the bumper stands over the road
+  });
   it.each(['chase', 'low'])('%s stays out of a building and a column behind the car', mode => {
     const view = createCamera();
     view.setMode(mode);

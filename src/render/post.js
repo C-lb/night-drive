@@ -5,14 +5,18 @@
 //   corners  the soft dark where surfaces meet
 //   steady   blends in the frames before, which smooths edges and grain
 //   bloom    the glow round bright things: ever smaller copies, added up again
-//   finish   tone mapping, a little colour grading, a vignette, and grain against banding
+//   finish   tone mapping, a little colour grading, a vignette, a softer distance, and grain
+//   rain     on top of it all (rain.js)
 
+import { createRain } from './rain.js';
 import { DepthTexture, HalfFloatType, LinearFilter, LinearSRGBColorSpace, Matrix4, NoToneMapping, NodeMaterial, QuadMesh, RenderTarget, RGFormat, Vector2, Vector4 } from 'three/webgpu';
 import { Fn, If, abs, agxToneMapping, cos, cross, float, normalize, select, sin, dot, interleavedGradientNoise, max, min, mix, mrt, output, sRGBTransferOETF, saturate, screenCoordinate, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
-const BLOOM = { strength: 0.115, threshold: 0.85, most: 16, wide: 0.72 };
-const GRADE = { exposure: 1.25, contrast: 1.16, saturation: 1.32, vignette: 0.24 };
+const BLOOM = { strength: 0.06, threshold: 0.6, most: 24, wide: 0.8 };
+const GRADE = { exposure: 1.15, contrast: 1.19, saturation: 1.2, vignette: 0.24 };
 const CORNERS = { reach: 1.5, looks: 8, strength: 2.1 }; // metres
+const SOFT = { from: 40, full: 200, much: 0.7 }; // metres, and how much of a pixel's edge is lost there
+const GRAIN = 1.6 / 255;
 const JITTERS = 16;
 const luminance = c => dot(c, vec3(0.2126, 0.7152, 0.0722));
 
@@ -46,8 +50,9 @@ export function createPost(renderer, scene, camera, shading, mirror) {
 
   // ---- Corners ----
   const light = texture(drawn.textures[0]), depth = texture(drawn.depthTexture), lens = uniform(new Vector4()), turn = uniform(0), dark = uniform(1); // lens: half width and height at 1 m, near, far
+  const farAt = q => lens.z.mul(lens.w).div(lens.w.sub(depth.sample(q).level(0).x.mul(lens.w.sub(lens.z))));
   const corners = pass('corners', () => {
-    const at = uv(), farAt = q => lens.z.mul(lens.w).div(lens.w.sub(depth.sample(q).level(0).x.mul(lens.w.sub(lens.z))));
+    const at = uv();
     const placeAt = q => { const z = farAt(q).toVar(); return vec3(q.x.mul(2).sub(1).mul(lens.x).mul(z), q.y.mul(-2).add(1).mul(lens.y).mul(z), z.negate()); };
     const here = light.sample(at).level(0).toVar(), p = placeAt(at).toVar(), far = p.z.negate(), open = float(0).toVar();
     If(far.lessThan(150), () => {
@@ -122,15 +127,16 @@ export function createPost(renderer, scene, camera, shading, mirror) {
   const picture = texture(history[0].texture), glow = texture(levels[0].up.texture), fade = uniform(1), exposure = uniform(GRADE.exposure), strength = uniform(BLOOM.strength), sharpen = uniform(0.18);
   const finish = pass('finish', () => {
     const at = uv(), get = (x, y) => picture.sample(at.add(vec2(x, y).mul(texel))).level(0).rgb.min(vec3(30));
-    const middle = get(0, 0).toVar(), round = get(1, 0).add(get(-1, 0)).add(get(0, 1)).add(get(0, -1)).mul(0.25), edge = middle.sub(round).mul(sharpen);
+    const middle = get(0, 0).toVar(), round = get(1, 0).add(get(-1, 0)).add(get(0, 1)).add(get(0, -1)).mul(0.25), edge = middle.sub(round).mul(mix(sharpen, float(SOFT.much).negate(), smoothstep(SOFT.from, SOFT.full, farAt(at))));
     const light = middle.add(edge.clamp(middle.mul(-0.4), middle.mul(0.4))).max(0).add(glow.sample(at).level(0).rgb.mul(strength));
     const off = at.sub(0.5), dim = smoothstep(0.18, 0.62, off.dot(off).mul(1.25)).mul(GRADE.vignette).oneMinus();
     const toned = agxToneMapping(light.mul(dim), exposure).toVar();
     const shown = sRGBTransferOETF(toned).toVar(), grey = luminance(shown);
     const rich = mix(vec3(grey), shown, GRADE.saturation), deep = rich.sub(0.42).mul(GRADE.contrast).add(0.42);
-    return vec4(saturate(deep.sub(0.012)).mul(fade).add(interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255)), 1);
+    return vec4(saturate(deep.sub(0.012)).mul(fade).add(interleavedGradientNoise(screenCoordinate.xy.add(turn.mul(7.238))).sub(0.5).mul(2 * GRAIN)), 1);
   });
 
+  const rain = createRain(shading, farAt);
   const size = new Vector2(), full = new Matrix4(), view = new Matrix4();
   let frame = 0, ping = 0, w = 0, h = 0, wasFull = null, cut = true;
 
@@ -149,7 +155,7 @@ export function createPost(renderer, scene, camera, shading, mirror) {
   }
 
   return {
-    fade, dark, exposure, strength, targets: { drawn, history, levels },
+    fade, dark, sharpen, exposure, strength, targets: { drawn, history, levels },
     // The next frame starts afresh, for when the camera has jumped
     cut() { cut = true; },
     // `moved`: how far the origin went, so that the last frame can still be used
@@ -171,6 +177,7 @@ export function createPost(renderer, scene, camera, shading, mirror) {
       u.inscatter.value = 0;
       trim(settings.mirrorShare);
       mirror.render(renderer, scene, camera, plain);
+      u.mirrorView.value.copy(mirror.seen);
       u.mirror.value = 0;
       u.inscatter.value = settings.inscatter;
       trim(settings.sceneShare);
@@ -217,6 +224,7 @@ export function createPost(renderer, scene, camera, shading, mirror) {
       picture.value = next.texture;
       renderer.setRenderTarget(null);
       finish.render(renderer);
+      rain.render(renderer, camera, settings.rain, size.x, size.y);
 
       (wasFull ??= new Matrix4()).copy(full);
       cut = false;
@@ -224,6 +232,7 @@ export function createPost(renderer, scene, camera, shading, mirror) {
     },
     dispose() {
       for (const t of [drawn, cornered, ...history, ...levels.flatMap(l => [l.down, l.up])]) t.dispose();
+      rain.dispose();
     },
   };
 }

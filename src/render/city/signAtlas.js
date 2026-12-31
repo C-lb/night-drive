@@ -30,6 +30,7 @@ const ICONS = {
   rays(ink) { arc(ink, 0, 0.5, 0.3, 1, 2); for (let n = 0; n <= 8; n++) { const a = Math.PI * n / 8, c = Math.cos(a), s = -Math.sin(a); line(ink, [[c * 0.42, 0.5 + s * 0.42], [c * 0.9, 0.5 + s * (n % 2 ? 0.95 : 1.3)]]); } line(ink, [[-0.9, 0.62], [0.9, 0.62]]); },
   waves(ink) { for (const y of [-0.6, -0.2, 0.2, 0.6]) line(ink, Array.from({ length: 33 }, (_, n) => [-0.88 + n * 0.055, y + Math.sin(n * 0.59) * 0.14])); },
   bars(ink) { [0.35, 0.6, 0.85, 0.6, 0.35].forEach((h, n) => line(ink, [[(n - 2) * 0.38, -h], [(n - 2) * 0.38, h]])); },
+  car(ink) { line(ink, [[-0.85, 0.35], [-0.85, 0], [-0.5, -0.08], [-0.28, -0.45], [0.36, -0.45], [0.6, -0.08], [0.85, 0.02], [0.85, 0.35]], true); for (const x of [-0.45, 0.45]) arc(ink, x, 0.36, 0.17); },
   rings(ink) { for (const r of [0.85, 0.62, 0.38, 0.14]) arc(ink, 0, 0, r); },
 };
 
@@ -54,6 +55,17 @@ function letters(ink, text, x, y, size, font, { solid = RED, tube = BLUE, tubes 
   ink.restore();
 }
 
+// Letters above one another: a long vowel's bar stands up, and small letters sit up to the right.
+const SMALL = /[ぁぃぅぇぉっゃゅょァィゥェォッャュョ]/;
+function upright(ink, letter, x, y, size, font) {
+  if (letter !== 'ー') { const by = SMALL.test(letter) ? size * 0.1 : 0; letters(ink, letter, x + by, y - by, size, font); return; }
+  ink.save();
+  ink.translate(x, y);
+  ink.rotate(Math.PI / 2);
+  letters(ink, letter, 0, 0, size, font);
+  ink.restore();
+}
+
 function border(ink, w, h, inset, thick, radius) {
   ink.beginPath();
   ink.roundRect(inset, inset, w - 2 * inset, h - 2 * inset, radius);
@@ -68,7 +80,7 @@ const DRAW = {
     if (rng() < 0.5) border(ink, w, h, w * 0.1, thick * 0.7, w * 0.06);
     let y = unit * 0.18;
     if (b.icon) { drawIcon(ink, b.icon, w / 2, y + unit * 0.44, unit * 0.36, thick * 1.2); y += unit * 0.95; }
-    for (const letter of b.text) { letters(ink, letter, w / 2, y + unit * 0.5, unit * 0.76, font); y += unit * 0.96; }
+    for (const letter of b.text) { upright(ink, letter, w / 2, y + unit * 0.5, unit * 0.76, font); y += unit * 0.96; }
     if (b.sub) letters(ink, b.sub, w / 2, y + unit * 0.36, unit * 0.66, latin, { solid: GREEN, tubes: false });
   },
   across(ink, b, w, h, font, { latin }, rng) {
@@ -79,6 +91,14 @@ const DRAW = {
     if (b.icon) { drawIcon(ink, b.icon, main * 0.8, main * 0.71, main * 0.46, thick * 1.1); x += main * 0.55; room -= main * 1.1; }
     letters(ink, b.text, x, main * 0.72, main * 0.94, /[a-z]/i.test(b.text) ? latin : font, { most: room });
     if (b.sub) letters(ink, b.sub, w / 2, main * 1.5, main * 0.36, /[a-z]/i.test(b.sub) ? latin : font, { solid: GREEN, tubes: false, most: w - main * 0.6 });
+  },
+  // One floor of a stack: a name in one line, or in two if it has a `break`, and a line below
+  tenant(ink, b, w, h, font, { latin }, rng) {
+    const all = [...b.text], split = b.break ?? 0, lines = split ? [all.slice(0, split).join(''), all.slice(split).join('')] : [b.text];
+    const room = b.sub ? h * 0.74 : h * 0.94, most = w * 0.88, long = Math.max(...lines.map(lengthOf)), size = Math.min(room / lines.length * 0.88, most / long * 1.02);
+    if (rng() < 0.35) border(ink, w, h, h * 0.05, h * 0.02, h * 0.04);
+    lines.forEach((text, n) => letters(ink, text, w / 2, (h - room) * (b.sub ? 0.25 : 0.5) + room * (n + 0.5) / lines.length, size, font, { most, tubes: false }));
+    if (b.sub) letters(ink, b.sub, w / 2, h * 0.86, h * 0.15, latin, { solid: GREEN, tubes: false, most });
   },
   drawing(ink, b, w, h) { border(ink, w, h, w * 0.05, w * 0.022, w * 0.1); drawIcon(ink, b.icon, w / 2, h / 2, w * 0.36, w * 0.028); },
   shop(ink, b, w, h, font, { latin }) {
@@ -117,7 +137,7 @@ const DRAW = {
   },
 };
 
-const HEIGHTS = { shop: 136, plate: 128, way: 150, ban: 192, drawing: 200 };
+const HEIGHTS = { shop: 136, plate: 128, way: 150, ban: 192, drawing: 200, tenant: 132 };
 
 // Returns {texture, places, find}. A place is {layer, u0, v0, u1, v1, aspect}, v down.
 export function* paintSigns(look) {
@@ -128,7 +148,7 @@ export function* paintSigns(look) {
 
   const pages = [], places = [];
   let page, x, y, row;
-  const turn = () => { page = createCanvas(SIZE); page.ink.fillStyle = '#000'; page.ink.fillRect(0, 0, SIZE, SIZE); page.ink.globalCompositeOperation = 'lighter'; pages.push(page); x = y = GAP; row = 0; };
+  const turn = () => { page = createCanvas(SIZE); if (look.signs.lang) page.canvas.lang = look.signs.lang; page.ink.fillStyle = '#000'; page.ink.fillRect(0, 0, SIZE, SIZE); page.ink.globalCompositeOperation = 'lighter'; pages.push(page); x = y = GAP; row = 0; };
   turn();
   for (const { b, index, w, h } of sized) {
     if (x + w + GAP > SIZE) { x = GAP; y += row + GAP; row = 0; }

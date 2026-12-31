@@ -5,10 +5,8 @@ import { lookOf } from '../src/render/city/looks/index.js';
 import { hasRailway } from '../src/render/city/overhead.js';
 import { createLampChoice } from '../src/render/lampChoice.js';
 
-const look = lookOf('hongkong');
-
-describe('lamps at a junction under the railway', () => {
-  const plan = createCityPlan(1, 'hongkong');
+describe.each(['hongkong', 'tokyo'])('lamps at a junction under the railway of %s', name => {
+  const look = lookOf(name), plan = createCityPlan(1, name);
   it('hang below the deck or clear of it', () => {
     const { deck, width } = look.overhead.railway, faults = [];
     let under = 0, other = 0;

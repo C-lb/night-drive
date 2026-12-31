@@ -32,7 +32,9 @@ export function createWallMaterial(shading, facades) {
     // The wall, with rain and soot run down it
     const across = p.x.mul(t.x).add(p.z.mul(t.z)), dirt = noiseAt(vec2(across, p.y), 24), streak = noiseAt(vec2(across, p.y.mul(0.35)), 12).a;
     const soot = saturate(dirt.r.mul(0.9).add(streak.mul(0.8)).sub(0.45)).mul(grime);
-    const wall = picture.rgb.mul(tint).mul(mix(vec3(1), lin(0x6e6250).mul(1.4), soot)).mul(0.92);
+    // Long stains where water runs off ledges and sills, and tiles that have faded unevenly
+    const run = noiseAt(vec2(across, p.y.mul(0.07)), 6).a, stains = smoothstep(0.42, 0.85, run.mul(0.75).add(dirt.g.mul(0.4))).mul(grime.mul(0.6).add(0.25)), faded = noiseAt(vec2(across, p.y), 8).r.mul(0.5).add(0.72);
+    const wall = picture.rgb.mul(tint).mul(stains.mul(0.62).oneMinus()).mul(faded).mul(mix(vec3(1), lin(0x6e6250).mul(1.4), soot)).mul(0.6);
     const lit = lightOn(p, n).toVar();
     const colour = wall.mul(lit).toVar();
 

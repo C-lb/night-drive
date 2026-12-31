@@ -4,7 +4,7 @@ import { createCityPlan } from '../src/drive/cityPlan.js';
 import { wholePiece } from '../src/render/city/block.js';
 import { ACROSS, createLightGrid, PERIOD, wrapped } from '../src/render/city/lightGrid.js';
 import { lookOf } from '../src/render/city/looks/index.js';
-import { createPacked, pack, ROOM, STEPS } from '../src/render/city/pack.js';
+import { createPacked, pack, roomOf, STEPS } from '../src/render/city/pack.js';
 import { nextOrigin, wantedPieces, weightOf } from '../src/render/city/pieces.js';
 import { boardsOf } from '../src/render/city/signBoards.js';
 import { createStream } from '../src/render/city/stream.js';
@@ -41,14 +41,14 @@ describe('light in the streets', () => {
 });
 
 describe('packing for the graphics card', () => {
-  it('has room for every piece', () => {
-    const to = createPacked();
+  it.each(['hongkong', 'tokyo'])('has room for every piece of %s', name => {
+    const look = lookOf(name), to = createPacked(look);
     for (const seed of [1, 5]) {
-      const city = createCityPlan(seed, 'hongkong');
+      const city = createCityPlan(seed, name);
       for (let n = 0; n < 60; n++) {
         const count = run(pack(wholePiece(city, n * 3 % 41 - 20, n * 7 % 37 - 18, look), to, () => box, look));
         expect(count.lost).toBe(0);
-        expect(count.boxes).toBeLessThanOrEqual(ROOM.boxes);
+        expect(count.boxes).toBeLessThanOrEqual(roomOf(look).boxes);
       }
     }
   });
@@ -69,8 +69,8 @@ describe('packing for the graphics card', () => {
     expect(steps[7]).toBeLessThan(boxes * 0.4); // beyond 210 m
   });
 
-  it('knows a board for every sign', () => {
-    const boards = boardsOf(look), names = new Set(boards.map(b => b.id).filter(Boolean));
+  it.each(['hongkong', 'tokyo'])('knows a board for every sign in %s', name => {
+    const look = lookOf(name), plan = createCityPlan(1, name), boards = boardsOf(look), names = new Set(boards.map(b => b.id).filter(Boolean));
     for (let n = 0; n < 40; n++) for (const { board } of wholePiece(plan, n % 7, n % 11, look).signs) {
       expect(typeof board === 'string' ? names.has(board) : Boolean(boards[board]), String(board)).toBe(true);
     }
@@ -142,7 +142,7 @@ describe('streaming', () => {
     const at = z => ({ x: plan.streetX(0).centre, z, heading: 0 });
     run(stream.fill(at(0)));
     for (let n = 0; n < 60 * 120; n++) {
-      const eye = at(n / 60 * 16.7);
+      const eye = at(n / 60 * 25);
       stream.update(eye, 2.5);
       const { i, j } = plan.blockAt(eye.x + 1, eye.z + 330);
       expect(stream.shown.has(`${i},${j}`), `${i},${j} at frame ${n}`).toBe(true);

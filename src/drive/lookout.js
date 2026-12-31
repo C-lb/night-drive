@@ -6,7 +6,7 @@ import { AXLE, LENGTH, WIDTH } from './car.js';
 import { createMeetings } from './path.js';
 
 const FRONT = AXLE + LENGTH / 2;
-const STEP = 3, COUNT = 34;  // metres between the places looked at along the way, and how many
+const STEP = 3, COUNT = 80;  // metres between the places looked at along the way, and how many
 const REACH = STEP * COUNT;
 const ELBOW_ROOM = 0.25;     // metres to the side that still count as in the way
 const BESIDE = 1.2, ALIKE = 0.45; // metres and radians from our way: a car this near to it is on it

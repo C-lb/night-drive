@@ -19,7 +19,7 @@ describe('who drives', () => {
     const { run, session } = make();
     expect(run(12).speed).toBeGreaterThan(5);
     expect(session.fsd).toBe(true);
-    expect(session.limit).toBeCloseTo(50 / 3.6);
+    expect(session.limit).toBeCloseTo(80 / 3.6);
   });
   it.each([['steering', { ...none, steer: 0.2 }], ['braking', brake]])('%s switches FSD off, once', (_, input) => {
     const { run, session, events } = make();
@@ -47,6 +47,54 @@ describe('who drives', () => {
     run(40);
     expect(session.planner).toBe(planner);
     expect(session.counts.metres - from).toBeGreaterThan(60);
+  });
+});
+
+describe('at 80km/h', () => {
+  const fast = 80 / 3.6 - 0.05;
+  it('a person may brake to a stop, and handing over then pulls away at once, wherever it stands', () => {
+    const { run, session, state } = make();
+    for (let k = 0; k < 12; k++) {
+      session.setFsd(true); run(18 + k * 1.7);
+      run(9, brake);
+      expect(state.speed, `stop ${k}`).toBe(0);
+      expect(session.fsd).toBe(false);
+      run(k * 1.5);
+      session.setFsd(true); run(1.5);
+      expect(state.speed, `stop ${k}`).toBeGreaterThan(0.8);
+      let slowest = Infinity;
+      run(6, none, s => { slowest = Math.min(slowest, s.state.speed); });
+      expect(slowest, `stop ${k}`).toBeGreaterThan(0.8);
+    }
+  });
+  it('switched off and on again at speed it goes on as it was, and the lights are green for a person, however long', () => {
+    const { run, session, state } = make({ plan: createCityPlan('hand', 'hongkong') });
+    run(17);
+    expect(state.speed).toBeGreaterThan(fast);
+    session.setFsd(false);
+    let light = null, passed = 0;
+    // Long enough to be past every light that FSD had asked for.
+    run(60, { ...none, throttle: 0.35 }, s => {
+      const at = s.network.segment(s.network.nearest(state.x, state.z, state.heading).id).light;
+      if (light && at !== light) { passed++; expect(s.network.lightState(light, s.time)).toBe('green'); }
+      light = at;
+    });
+    expect(passed).toBeGreaterThan(8);
+    expect(session.fsd).toBe(false);
+    session.setFsd(true);
+    let slowest = Infinity;
+    run(5, none, () => { slowest = Math.min(slowest, state.speed); });
+    expect(slowest).toBeGreaterThan(75 / 3.6);
+  });
+  it('put back in the lane, it is up to speed again without a stop', () => {
+    const { run, session, state } = make();
+    run(20);
+    session.toLane();
+    run(1.5);
+    expect(state.speed).toBeGreaterThan(0.8);
+    let slowest = Infinity;
+    run(15, none, () => { slowest = Math.min(slowest, state.speed); });
+    expect(slowest).toBeGreaterThan(0.8);
   });
 });
 

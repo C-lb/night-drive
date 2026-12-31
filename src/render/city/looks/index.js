@@ -1,8 +1,9 @@
 // The looks that are finished, by the id of the style in drive/cityStyles.js.
 
 import { hongkong } from './hongkong.js';
+import { tokyo } from './tokyo.js';
 
-const LOOKS = { hongkong };
+const LOOKS = { hongkong, tokyo };
 
 export const finishedLooks = Object.keys(LOOKS);
 export function lookOf(styleId) {

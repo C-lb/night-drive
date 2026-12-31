@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blinking, createFade, displayOf } from '../src/game/displayState.js';
-import { CITIES, loadSettings, QUESTIONS, saveSettings, settle } from '../src/game/settings.js';
+import { addressFor, choicesFor, CITIES, loadSettings, QUESTIONS, saveSettings, settle } from '../src/game/settings.js';
 import { createStalk } from '../src/game/stalk.js';
 import { finishedLooks } from '../src/render/city/looks/index.js';
 
@@ -13,6 +13,13 @@ describe('settings', () => {
     const store = box(), mine = { ...FIRST, driver: 'hand', quality: 'high' };
     expect(saveSettings(() => store, mine)).toBe(true);
     expect(loadSettings(() => store)).toEqual(mine);
+  });
+  it('go by the city in the address, where picking another puts it', () => {
+    const store = { getItem: () => JSON.stringify({ city: 'hongkong', driver: 'hand', streets: 'light', quality: 'low' }) }, at = 'http://localhost:5320/?seed=3';
+    expect(choicesFor(() => store, at).city).toBe('hongkong');
+    expect(addressFor(at, 'tokyo')).toBe('http://localhost:5320/?seed=3&city=tokyo');
+    expect(choicesFor(() => store, addressFor(at, 'tokyo'))).toEqual({ city: 'tokyo', driver: 'hand', streets: 'light', quality: 'low' });
+    expect(choicesFor(() => store, addressFor(at, 'atlantis')).city).toBe('hongkong');
   });
   it('work without storage, and with nonsense in it', () => {
     const refuse = () => { throw new Error('SecurityError'); };

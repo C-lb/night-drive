@@ -25,8 +25,8 @@ export function createStage({ renderer, plan, look, pictures, quality, fixedScal
   const mirror = createMirror(), around = createAround(), lamp = createLampShadow(), light = createLightTexture(renderer);
   const shading = createShading({ look, light: light.texture, noise: createNoiseTexture(), around, lamp }), { u } = shading;
   const city = createCity({ renderer, plan, network: { lightState }, look, shading, light, pictures, mirror: mirror.texture });
-  const model = createCarModel(shading), traffic = createTrafficCars(shading), post = createPost(renderer, scene, view.camera, shading, mirror);
-  scene.add(createSky(shading), city.group, model.group, traffic.mesh);
+  const model = createCarModel(shading), traffic = createTrafficCars(), post = createPost(renderer, scene, view.camera, shading, mirror);
+  scene.add(createSky(shading), city.group, model.group);
 
   const pose = {}, old = {}, above = new Vector3(), frames = { last: 0, cpu: 0 };
   let count = 0, fresh = true, size = '', solids = () => [];
@@ -70,11 +70,10 @@ export function createStage({ renderer, plan, look, pictures, quality, fixedScal
       fit();
       between(state, alpha);
       const scale = fixedScale ?? scaler.sample(dt * 1000, now), eye = spot ? { x: spot.x, z: spot.z, heading: spot.heading ?? 0 } : pose;
-      city.setCars(traffic.draw(cars, { alpha, eye, origin: city.origin, time }));
+      city.setCars(traffic.draw(cars, { alpha, eye, time }));
       const shift = city.update(eye, Math.min(dt, 0.1), time, BUDGET);
       if (shift) { post.shift(shift); model.shift(shift); around.shift(shift); lamp.shift(shift); }
       const { origin } = city, sin = Math.sin(pose.heading), cos = Math.cos(pose.heading);
-      if (shift) traffic.draw(cars, { alpha, eye, origin, time }); // the indicators go by the origin too
       model.group.visible = !flying;
       model.sync(pose, origin, time);
       view.place(spot);
@@ -88,7 +87,7 @@ export function createStage({ renderer, plan, look, pictures, quality, fixedScal
       u.carTo.value.set(sin, cos);
       // The car can't be in its own reflection.
       if (!flying) {
-        const hidden = [model.group, traffic.mesh, ...city.vehicles.meshes].filter(o => o.visible);
+        const hidden = [model.group, ...city.vehicles.meshes].filter(o => o.visible);
         for (const o of hidden) o.visible = false;
         u.inscatter.value = 0;
         city.trim(model.group.position, 0.16);

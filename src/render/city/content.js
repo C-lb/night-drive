@@ -8,21 +8,26 @@
 //   boxes   {x, y, z, sx, sy, sz, yaw, pitch, colour, kind}  x, y, z is the centre
 //   walls   {x, y, z, w, h, yaw, bays, floors, face, seed, lit, tint, grime}  bottom centre
 //   shops   {x, y, z, w, h, yaw, kind, state, seed, tint}  bottom centre
-//   signs   {x, y, z, w, h, d, yaw, board, tubes, colours: [a, b, panel], power, flicker, frame, wear, over}  centre
-//   lights  {x, y, z, colour, power, yaw, wide}  what falls on whatever is near; wide: all round;
+//   signs   {x, y, z, w, h, d, yaw, board, tubes, colours: [a, b, panel], power, frame, wear, over,
+//           and from signLife.js fault, which, channel, tilt}  centre
+//   lights  {x, y, z, colour, power, yaw, wide}  what falls on whatever is near; wide: all round; `channel`: goes as that failing sign does;
 //           y is above the ground there, and `ground` is how high that is
-//   ground  triangles: corners [x, y, z] and marks [kind, u, v]
+//   ground  triangles: corners [x, y, z], marks [kind, u, v] and lies [metres from the middle of
+//           the street, which street] (streets.js)
 //   cars, trees, steam   {x, z, yaw, …}; cars also `lean`, [to their left, ahead], metres a metre
-//   posts   {x, z, yaw, w, l}  what stands on the pavement, for the dark round its foot
+//   posts   {x, z, yaw, w, l}  poles and legs on the pavement, for other things to keep clear of
+//   feet, roofs   worked out from all of this at the end (standing.js)
 //   signals {x, y, z, yaw, light, arrow}  the lamps of a traffic light, for signals.js
 
 // How the box shader dresses a box. The numbers are part of the shader (materials.js).
 export const KIND = {
   plain: 0, round: 1, unit: 2, metal: 3, bamboo: 4, netting: 5, tube: 6, canvas: 7, concrete: 8, lamp: 9,
   crate: 10, leaves: 11, cloth: 12, cage: 13, ridged: 14, roof: 15, edge: 16, fence: 17, dark: 18, enamel: 19, panel: 20,
+  // Only drawn in looks that list them in `boxes` (boxExtras.js)
+  screen: 21, vending: 22, lantern: 23, noren: 24, brick: 25, arch: 26, train: 27, beacon: 28, glow: 29, tile: 30, bush: 31,
 };
 
-export const MARK = { asphalt: 0, white: 1, yellow: 2, pavement: 3, kerb: 4, hatch: 5, word: 6, grate: 7, tactile: 8 };
+export const MARK = { asphalt: 0, white: 1, yellow: 2, pavement: 3, kerb: 4, hatch: 5, word: 6, grate: 7, tactile: 8, limit: 9, cover: 10 };
 
 // The ground of a flat city
 export const LEVEL = () => 0;
@@ -37,7 +42,7 @@ const LISTS = ['boxes', 'walls', 'shops', 'signs', 'lights', 'signals', 'cars', 
 export function createContent(heightAt = LEVEL) {
   const content = {
     boxes: [], walls: [], shops: [], signs: [], lights: [], cars: [], trees: [], steam: [], signals: [], posts: [],
-    ground: { corners: [], marks: [] },
+    ground: { corners: [], marks: [], lies: [] },
   };
   const sloping = heightAt !== LEVEL;
 

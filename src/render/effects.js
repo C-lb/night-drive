@@ -2,11 +2,12 @@
 // keep up with. Plain state: main.js passes it on to whatever draws.
 
 // mirrorScale is each way; mirrorShare is how far off small things are still drawn in the
-// reflection, against 1 in the scene itself; taps are looks at the reflection per pixel.
+// reflection, against 1 in the scene itself; taps are looks at the reflection per pixel;
+// rain is how many drops there are.
 export const PRESETS = {
-  low: { maxPixelRatio: 1, mirrorScale: 0.35, mirrorShare: 0.25, sceneShare: 0.7, taps: 4, inscatter: 1, bloomLevels: 4 },
-  medium: { maxPixelRatio: 1.25, mirrorScale: 0.5, mirrorShare: 0.4, sceneShare: 1, taps: 6, inscatter: 1, bloomLevels: 5 },
-  high: { maxPixelRatio: 2, mirrorScale: 0.7, mirrorShare: 0.7, sceneShare: 1.3, taps: 10, inscatter: 1, bloomLevels: 6 },
+  low: { maxPixelRatio: 1, mirrorScale: 0.35, mirrorShare: 0.25, sceneShare: 0.7, taps: 5, rain: 1200, inscatter: 1, bloomLevels: 4 },
+  medium: { maxPixelRatio: 1.25, mirrorScale: 0.5, mirrorShare: 0.4, sceneShare: 1, taps: 10, rain: 3000, inscatter: 1, bloomLevels: 5 },
+  high: { maxPixelRatio: 1.5, mirrorScale: 0.7, mirrorShare: 0.7, sceneShare: 1.3, taps: 16, rain: 6000, inscatter: 1, bloomLevels: 6 },
 };
 
 // Returns {preset, settings, setPreset(name), onChange(fn)}. onChange returns a function

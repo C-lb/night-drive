@@ -17,6 +17,8 @@ export function createShopMaterial(shading, interiors) {
     const n = varying(vec3(yaw.sin(), 0, yaw.cos())), t = varying(right), p = positionWorld, view = normalize(p.sub(cameraPosition)).toVar(), far = p.sub(cameraPosition).length();
     const lit = lightOn(p, n).toVar(), grime = noiseAt(at.add(seed.mul(40)), 6).toVar();
     const wall = tint.mul(grime.g.mul(0.24).add(noiseAt(at, 1.6).b.mul(0.2)).add(0.56)).mul(0.6).mul(step(0.05, fract(at.y.div(0.3))).mul(0.3).add(0.7)).toVar();
+    // Splashed and scuffed near the ground, and run down from above
+    wall.mulAssign(falling(0.05, 0.9, at.y.add(grime.r.mul(0.5))).mul(0.55).oneMinus().mul(noiseAt(vec2(at.x.add(seed.mul(40)), at.y.mul(0.1)), 5).a.mul(0.5).add(0.6)));
     // Above tall fronts: piers with sunk panels between them, and a ledge along the top
     const bays = max(floor(size.x.div(3.4).add(0.5)), 1), bay = size.x.div(bays), over = at.y.sub(4.3), rise = size.y.sub(4.3), aside = abs(fract(at.x.div(bay)).sub(0.5)).mul(bay), edge1 = bay.mul(0.5).sub(aside).sub(0.42), edge2 = min(over.sub(0.35), rise.sub(over).sub(0.6)), sunk = min(edge1, edge2);
     const relief = mix(mix(1.25, 0.35, step(0, sunk).mul(falling(0.05, 0.16, sunk))), mix(0.8, 0.62, smoothstep(0, 0.9, rise.sub(over).sub(0.6))), step(0.16, sunk)).mul(mix(1, 0.5, falling(0.02, 0.07, abs(rise.sub(over).sub(0.4)))));
@@ -40,7 +42,7 @@ export function createShopMaterial(shading, interiors) {
       const warm = mix(lin(0xffe4bc), lin(0xf0f6ff), step(0.45, hash1(seed.mul(3.1))));
       const inShow = step(0, show.x).mul(step(show.x, wide)).mul(step(0, show.y)).mul(step(show.y, HIGH)).mul(step(SHOW, hit));
       room.assign(mix(room, front.rgb.mul(1.1), front.a.mul(inShow)));
-      const inner = room.mul(warm).mul(1.35).add(tube.mul(4.5));
+      const inner = room.mul(room).mul(warm).mul(hash1(seed.mul(13.3)).mul(1.9).add(0.9)).add(tube.mul(7));
       // Glass with thin frames, but food shops stand open to the street.
       const openAir = step(kind, look.interiors.openAir.length - 0.5).mul(step(0.4, hash1(seed.mul(7.7)))), pane = wide.div(max(floor(wide.div(1.25).add(0.5)), 1));
       const frame = max(step(abs(fract(spot.x.div(pane).add(0.5)).sub(0.5)).mul(pane), 0.03), max(step(abs(spot.y.sub(2.35)), 0.03), step(spot.y, SILL))).mul(openAir.oneMinus());
@@ -56,12 +58,28 @@ export function createShopMaterial(shading, interiors) {
       const printed = mix(vec3(0.42, 0.38, 0.31), mix(vec3(0.3, 0.04, 0.03), vec3(0.05, 0.06, 0.1), step(0.9, luck)), max(print.mul(0.6), heading).mul(falling(8, 30, far)));
       colour.assign(mix(metal, printed, paper.mul(0.85)).mul(lit).add(seenAlong(p, reflect(view, n)).mul(0.05)));
     });
-    If(opening.greaterThan(0.5).and(state.greaterThan(1.5)), () => {
+    If(opening.greaterThan(0.5).and(look.homes ? abs(state.sub(2)).lessThan(0.5) : state.greaterThan(1.5)), () => {
       // Steps going up behind a gate, under one cold tube
       const tread = floor(spot.y.div(0.18)), stair = mix(vec3(0.36, 0.42, 0.38), vec3(0.16, 0.18, 0.17), step(0.72, fract(spot.y.div(0.18)))).mul(exp2(tread.mul(-0.07))).mul(1.5);
       const gate = max(step(abs(fract(spot.x.div(0.13)).sub(0.5)), 0.09), step(abs(fract(spot.y.div(0.75)).sub(0.5)), 0.025)).mul(falling(12, 45, far));
       const door = step(abs(spot.x.sub(wide.mul(0.5))), 0.62).mul(step(spot.y, 2.5)), boxes = step(abs(spot.y.sub(1.45)), 0.4).mul(step(0.15, fract(spot.x.div(0.26)))).mul(step(0.18, fract(spot.y.div(0.18))));
       colour.assign(mix(mix(wall, vec3(0.32, 0.35, 0.34), boxes.mul(0.7)).mul(lit), mix(stair, vec3(0.1).mul(lit), gate), door));
+    });
+    // The front of a house: a door under a lamp, a window with frosted glass, or a garage
+    if (look.homes) If(state.greaterThan(2.5), () => {
+      const plain = tint.mul(grime.g.mul(0.3).add(0.62)).mul(step(0.03, fract(at.y.div(0.42))).mul(0.12).add(0.88)).toVar(), garage = step(4.2, size.x).mul(step(0.52, hash1(seed.mul(5.3)))), side = mix(float(0.24), float(0.76), step(0.5, hash1(seed.mul(3.7))));
+      const x = at.x.div(size.x), door = step(abs(at.x.sub(side.mul(size.x))), 0.47).mul(step(at.y, 2.15)), rim = step(abs(at.x.sub(side.mul(size.x))), 0.54).mul(step(at.y, 2.22)).sub(door), other = at.x.sub(side.oneMinus().mul(size.x));
+      const grain = step(0.1, fract(at.x.div(0.16))).mul(0.25).add(0.75), slot = step(abs(at.x.sub(side.mul(size.x)).add(0.2)), 0.06).mul(step(abs(at.y.sub(1.25)), 0.6)), wood = mix(lin(0x5a3a26), lin(0x4a5258), step(0.5, hash1(seed.mul(9.1)))).mul(grain);
+      const wideWindow = step(abs(other), 0.85).mul(step(abs(at.y.sub(1.65)), 0.6)).mul(garage.oneMinus()), bar = max(step(abs(fract(other.div(0.14)).sub(0.5)), 0.1), step(abs(abs(at.y.sub(1.65)).sub(0.57)), 0.03)), shutter = step(abs(other), 1.35).mul(step(at.y, 2.4)).mul(garage), awake = step(0.42, hash1(seed.mul(7.9)));
+      const base = step(at.y, 0.35), lamp = falling(0.02, 0.11, vec2(at.x.sub(side.mul(size.x)).sub(0.68), at.y.sub(1.95)).length());
+      colour.assign(mix(plain, vec3(0.12), base.mul(0.7)).mul(lit));
+      colour.assign(mix(colour, vec3(0.05).mul(lit), rim));
+      colour.assign(mix(colour, wood.mul(lit).add(lin(0xffd9a0).mul(slot).mul(awake).mul(0.8)), door));
+      colour.assign(mix(colour, mix(lin(0xffdfae).mul(awake.mul(0.75).add(0.03)).mul(grime.r.mul(0.4).add(0.7)), vec3(0.16).mul(lit), bar), wideWindow));
+      colour.assign(mix(colour, mix(vec3(0.3, 0.32, 0.33), vec3(0.42, 0.4, 0.36), step(0.5, seed)).mul(step(0.14, fract(at.y.div(0.13))).mul(0.4).add(0.6)).mul(lit), shutter));
+      colour.addAssign(lin(0xffd9a0).mul(lamp).mul(3.5));
+      // Above: a second row of the same plain wall
+      colour.mulAssign(mix(1, 0.7, step(x, 0.006)));
     });
     return colour;
   });

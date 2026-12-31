@@ -45,7 +45,7 @@ beforeAll(async () => {
     querySelector(name) { if (!parts.has(name)) parts.set(name, element()); return parts.get(name); },
   }));
   page.document = document;
-  vi.stubGlobal('location', { search: '', reload() {} });
+  vi.stubGlobal('location', { search: '', href: 'http://localhost/', reload() {} });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
   vi.stubGlobal('requestAnimationFrame', fn => frames.push(fn));
   vi.stubGlobal('cancelAnimationFrame', id => { frames[id - 1] = () => {}; });

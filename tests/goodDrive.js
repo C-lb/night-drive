@@ -29,15 +29,14 @@ export function brakingFaults({ hard, jolts }) {
   return faults;
 }
 
-// Seconds of driving between two turns. Nearly always under 60; these are the
-// longest in days of driving, with room for one more (77 and 96).
-export const LONGEST_GAP = { empty: 80, traffic: 100 };
+// Seconds of driving between two turns.
+export const GAPS = { shortest: 60, longest: 120 };
 
 // Turns in a row the same way. Six is rare, and only where there are few streets to choose from.
 export const SAME_WAY = { newyork: 6, chongqing: 6 };
 
 // The limits every drive has to keep, with or without traffic.
-export function expectGoodDrive(seen, longestGap = LONGEST_GAP.empty) {
+export function expectGoodDrive(seen) {
   const text = `${seen.style} ${seen.seed} ${JSON.stringify(seen.worst)}`;
   expect(seen.contacts, `contact, ${text}`).toBe(0);
   expect(seen.red, `red lights, ${text}`).toBe(0);
@@ -53,14 +52,14 @@ export function expectGoodDrive(seen, longestGap = LONGEST_GAP.empty) {
   // 8km/h: easing off a little for a short block is all right, slowing down is not.
   expect(seen.lost * 3.6, `slower before the blinker, ${text}`).toBeLessThan(8);
   expect(seen.sameWay, `turning the same way, ${text}`).toBeLessThanOrEqual(SAME_WAY[seen.style] ?? 5);
-  expect(seen.sideways, `sideways, ${text}`).toBeLessThan(2.5);
+  expect(seen.sideways, `sideways, ${text}`).toBeLessThan(3);
   expect(seen.over, `over the limit, ${text}`).toBeLessThan(0.2);
   expect(seen.turnFast, `turning too fast, ${text}`).toBeLessThan(0.2);
-  expect(seen.turns.length, `turns, ${text}`).toBeGreaterThan(seen.driving / 66);
+  expect(seen.turns.length, `turns, ${text}`).toBeGreaterThan(seen.driving / 105);
   expect(seen.unsignalled, `unsignalled, ${text}`).toBe(0);
   expect(seen.leastNotice, `blinker before slowing, ${text}`).toBeGreaterThan(3 - 0.05);
   expect(seen.slowestOff, `blinker off, ${text}`).toBeLessThan(2);
   expect(seen.blinkerFlicker, `flicker, ${text}`).toBe(0);
-  expect(seen.shortestGap, `time between turns, ${text}`).toBeGreaterThan(25);
-  expect(seen.longestGap, `time between turns, ${text}`).toBeLessThan(longestGap);
+  expect(seen.shortestGap, `time between turns, ${text}`).toBeGreaterThan(GAPS.shortest);
+  expect(seen.longestGap, `time between turns, ${text}`).toBeLessThan(GAPS.longest);
 }

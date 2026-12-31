@@ -16,19 +16,19 @@
 
 ## Intent
 
-Caleb wants something to put on and watch: a night drive with his music playing. It has to look good with nobody touching it, and be pleasant to take over.
+The owner wants something to put on and watch: a night drive with their music playing. It has to look good with nobody touching it, and be pleasant to take over.
 
-**Decided by Caleb:** city at night with neon signs; after a good stretch the car signals and turns; an FSD mode; music through Spotify; a second, roadtrip version; view from behind the car first, then from inside.
+**Decided by the owner:** city at night with neon signs; after a good stretch the car signals and turns; an FSD mode; music through Spotify; a second, roadtrip version; view from behind the car first, then from inside.
 
-**Added by Caleb on 29 Dec, after work began:** the feel of a real, vibrant city seen in something like Google Earth, but with the streets empty: a Chinese city, Hong Kong, Japan, San Francisco or New York. It applies to the roadtrip as well.
+**Added by the owner on 29 Dec, after work began:** the feel of a real, vibrant city seen in something like Google Earth, but with the streets empty: a Chinese city, Hong Kong, Japan, San Francisco or New York. It applies to the roadtrip as well.
 
-**Added by Caleb on 30 Dec:** the drives go at 80km/h or more, with no stopping at all. This wins over any lower speed, red light or hairpin below.
+**Added by the owner on 30 Dec:** the drives go at 80km/h or more, with no stopping at all. This wins over any lower speed, red light or hairpin below.
 
 - **Roadtrip:** with FSD on, never under 80 once up to speed. Straights 100 to 110, winding parts 85 to 95, no bend under about 200m radius, and junctions are forks and wide slip roads instead of right-angled turns. The pass climbs in long sweeps, without hairpins.
 - **City:** 80 on streets and 90 on avenues. Every light is green for the car, and nothing makes it stop. A right-angled corner can't be taken at 80, so it rolls through those as fast as is comfortable, and turns come less often (builder's call). Sideways force may reach 3 m/s² there, instead of the 2.5 below (builder's call).
 - **Light traffic** keeps up or keeps out of the way. Driving by hand, the person can still brake and stop.
 
-**Told to Caleb, not objected to:** one new app separate from Snow Rally, reusing its car and rendering; a local helper controls the Spotify desktop app instead of Spotify's web API; it works on his Mac only; the inside view has a dashboard, a wheel that turns by itself, and a centre screen with album art and FSD's view of the road.
+**Told to the owner, not objected to:** one new app separate from Snow Rally, reusing its car and rendering; a local helper controls the Spotify desktop app instead of Spotify's web API; it works on their Mac only; the inside view has a dashboard, a wheel that turns by itself, and a centre screen with album art and FSD's view of the road.
 
 **Builder's calls, open to change:** everything below that is not in those two lists.
 
@@ -54,7 +54,7 @@ Scoring, damage, pedestrians, multiplayer, mobile, a WebGL fallback, visuals tha
 | Approach | Trade-off |
 |---|---|
 | Add it to Snow Rally as extra stages | One app, but that code assumes one fixed 3.2km road, snow and a race clock |
-| **New app, copying the parts that fit (told to Caleb)** | Clean fit; fixes to shared code have to be made twice |
+| **New app, copying the parts that fit (told to the owner)** | Clean fit; fixes to shared code have to be made twice |
 | A looping video-like scene on rails | Cheapest and prettiest per hour, but can't be driven or turn anywhere |
 
 ## The drive
@@ -106,7 +106,7 @@ An endless seeded grid, built in blocks around the car and dropped behind it. Bl
 
 ## The roadtrip
 
-**Added by Caleb on 29 Dec:** national parks like Banff, or anywhere with a good mix of straight and winding roads.
+**Added by the owner on 29 Dec:** national parks like Banff, or anywhere with a good mix of straight and winding roads.
 
 One endless road through changing country, each part in the spirit of somewhere real, in this order of building:
 
@@ -219,9 +219,34 @@ Segment ids carry their grid or section coordinates, so any segment can be rebui
 
 ### Task 4b: The other cities
 
-After Task 5 is approved with Hong Kong. One commit and review per city: Tokyo, Chongqing, New York, San Francisco.
+After Task 5 is approved with Hong Kong; Tokyo first, then Task 4c, then the rest. One commit and review per city: Tokyo, Chongqing, New York, San Francisco.
 
 - [ ] Each is told apart from the others at a glance in a still with no interface. San Francisco adds `heightAt` to the city network, with gradients up to 17%, and replaces the planar reflection there.
+
+### Task 4c: Closer to a photograph
+
+Added by the owner on 30 Dec, from written feedback on Tokyo. Direction: **photorealistic Tokyo street photography meets cinematic driving simulator.** It applies to every city and comes before the next one is built. Keep the composition: the red car from behind, the road running to a vanishing point. Where this differs from "The city" above, this wins: colour is more restrained, above all in pinks and blues.
+
+Not everything everywhere: vary it by street, from the seed. Realism also comes from what is not shown clearly. Distant buildings lose detail, lights bloom, dark corners stay dark.
+
+**Part 1: light, road, air and camera**
+
+- [ ] **Wet asphalt:** reflections broken into irregular patches by the texture of the road, blurrier with distance, with puddles of different sizes between damp and nearly dry asphalt. Worn lane paint, patches, cracks, manhole covers, drains. Uneven paving with puddles.
+- [ ] **Reflection follows the source:** a bright red sign gives a strong red reflection, a dim blue one hardly shows.
+- [ ] **Neon as light:** signs differ in brightness and colour temperature, spill onto walls, cars and pavements near them, and bloom. White headlights and warm shops against the neon. No street looks seen through one colour filter: paint, poles and white cars stay near their own colour except beside a strong sign. Dark corners between.
+- [ ] **Rain and air:** fine rain, seen mainly where light catches it, and mist that deepens with distance.
+- [ ] **Camera:** 35mm equivalent (about 38 degrees vertical), moved back so the car keeps its size. Slightly underexposed, highlights kept. Very slight softness in the distance. More restrained saturation.
+- [ ] **Contact shadows** under cars, buildings and street furniture. Cleaner edges on signs, vehicles and road paint. Finer road, wall and vehicle textures.
+
+**Part 2: buildings, signs, vehicles and street life**
+
+- [ ] **Buildings:** balconies, compressors, ducts, drainpipes, conduits, wiring, awnings, recessed entrances, uneven shopfronts; concrete, glass, metal, tile and weathered paint; less uniform heights and fronts; dirt, water stains and ageing around windows. Curtains, reflections and silhouettes in windows.
+- [ ] **Signs:** three-dimensional boxes with depth, backlit acrylic, separate LEDs, sides and fixings; some partly hidden, dim, dead, ageing or flickering. Correct characters and realistic layouts.
+- [ ] **The red car and other vehicles:** smoother bodies and better proportions, reflections that follow the curves, tail lights with separate elements, glass with a dark interior, tyre and wheel detail, water droplets on rear glass and body. Japanese taxis, kei cars, delivery vans and lorries, with invented liveries.
+- [ ] **Street:** vending machines, bicycles, bins, umbrellas in stands.
+- [ ] **People and distant traffic:** the owner asked for empty streets on 29 Dec, so these come with "Light traffic" and not with "Empty": a few people with umbrellas on the pavements, away from the camera, and headlights far off.
+
+Both parts: Medium stays at or below 16.7ms median at 1440x900; Low and High scale the new effects. Hong Kong gets the same treatment and keeps its own character.
 
 ### Task 5: City drive
 

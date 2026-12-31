@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createCityPlan } from '../src/drive/cityPlan.js';
-import { createCityNetwork } from '../src/drive/cityNetwork.js';
+import { createCityNetwork, NOTICE } from '../src/drive/cityNetwork.js';
 import { makeRng } from '../src/drive/rng.js';
 
 const range = (from, to) => Array.from({ length: to - from + 1 }, (_, k) => from + k);
@@ -140,29 +140,38 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
           expect(seg.next).toHaveLength(1);
           const change = angle(last(seg).heading - first(seg).heading);
           expect(change).toBeCloseTo({ left: 1, right: -1, straight: 0 }[seg.turn] * Math.PI / 2, 6);
-          if (seg.turn === 'left') expect(to.beside.left).toBe(null);
-          if (seg.turn === 'right') expect(to.beside.right).toBe(null);
+          // Into the usual lane, or into one further over that makes the bend wider.
+          if (seg.turn !== 'straight') {
+            const size = a => { // of the bend that would end in that lane
+              const p = first(seg), q = first(a);
+              return Math.min(Math.abs((q.x - p.x) * Math.sin(p.heading) + (q.z - p.z) * Math.cos(p.heading)), Math.abs((q.x - p.x) * Math.cos(p.heading) - (q.z - p.z) * Math.sin(p.heading)));
+            };
+            const all = range(0, lanesOf(to.id.split('/')[3], +to.id.split('/')[1], +to.id.split('/')[2]) - 1).map(n => net.segment(to.id.replace(/\d+$/, n)));
+            const usual = all.find(a => a.beside[seg.turn] === null);
+            const widest = Math.max(...all.map(size));
+            expect(size(to)).toBeGreaterThan(widest - 0.02);
+            if (size(usual) > widest - 0.005) expect(to.id).toBe(usual.id);
+          }
           if (seg.turn === 'straight') expect(to.id.split('/')[4]).toBe(from.id.split('/')[4]);
         }
         for (const turn in count) expect(count[turn]).toBeGreaterThan(3);
       });
 
-      test('turns are taken at 15 to 25km/h, inside the sideways comfort limit', () => {
+      test('turns are taken as fast as 3 m/s² sideways allows, and never under 20km/h', () => {
         for (const { from, seg } of area.crossings) {
           if (seg.turn === 'straight') {
             expect(seg.limit).toBe(from.limit);
             continue;
           }
-          expect(seg.limit * 3.6).toBeGreaterThanOrEqual(15);
-          expect(seg.limit * 3.6).toBeLessThanOrEqual(25 + 1e-9);
+          expect(seg.limit * 3.6).toBeGreaterThan(20.4); // the car keeps to 98% of it
           let widest = 0;
           for (let n = 1; n < seg.points.length; n++) {
             const a = seg.points[n - 1], b = seg.points[n];
             const bend = Math.abs(b.heading - a.heading) / (b.s - a.s);
-            expect(bend * seg.limit ** 2).toBeLessThanOrEqual(2.5);
+            expect(bend * seg.limit ** 2).toBeLessThanOrEqual(3);
             widest = Math.max(widest, bend);
           }
-          expect(widest).toBeGreaterThan(0);
+          expect(widest * seg.limit ** 2).toBeGreaterThan(2.7);
           // The wheel is straight at both ends, so nothing has to jerk.
           const [a, b] = seg.points, [y, z] = seg.points.slice(-2);
           expect(Math.abs(b.heading - a.heading) / b.s).toBeLessThan(widest * 0.6);
@@ -199,6 +208,9 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
     for (let walk = 0; walk < 200; walk++) {
       let seg = walk ? network.segment(`lane/${walk * 7}/${-walk * 5}/+x/0`) : network.segment(network.start().id);
       for (let crossed = 0; crossed < 50;) {
+        // It changes lanes at times: a turn may end in any lane, and not every lane has a turn.
+        const beside = [seg.beside.left, seg.beside.right].filter(Boolean);
+        if (beside.length && rng() < 0.5) seg = network.segment(beside[Math.floor(rng() * beside.length)]);
         const to = network.segment(seg.next[Math.floor(rng() * seg.next.length)]);
         const a = last(seg), b = first(to);
         if (!(Math.hypot(a.x - b.x, a.z - b.z) < 0.01)) throw new Error(`${seg.id} does not meet ${to.id}`);
@@ -307,41 +319,29 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
         return state;
       }
 
-      test('about four in five turn green in time, and which ones follows from the seed', () => {
-        const run = seed => {
-          const network = createCityNetwork(createCityPlan(seed, styleId)), rng = makeRng('arrive');
-          // Asked at four times, so that being green anyway doesn't pass for being served.
-          return EVERY.map((light, n) => {
-            let served = true;
-            for (let k = 0; k < 4; k++) {
-              const at = n * 1000 + k * 200 + rng() * 48;
-              if (arrive(network, light, at, 10) !== 'green') served = false;
-            }
-            return served;
+      test('every one is green in time, 15 seconds before the car is there if it asks 31 ahead', () => {
+        const network = createCityNetwork(createCityPlan('one', styleId)), rng = makeRng('arrive');
+        // Asked at four times, so that being green anyway doesn't pass for being served.
+        for (const [n, light] of EVERY.entries()) for (let k = 0; k < 4; k++) {
+          const at = n * 2000 + k * 500 + rng() * 48;
+          expect(arrive(network, light, at, 10), light.id).toBe('green');
+          arrive(network, light, at + 250, 31, time => {
+            if (time > at + 266) expect(network.lightState(light.id, time), light.id).toBe('green');
           });
-        };
-        const a = run('one');
-        const share = a.filter(Boolean).length / a.length;
-        expect(share).toBeGreaterThan(0.72);
-        expect(share).toBeLessThan(0.9);
-        expect(run('one')).toEqual(a);
-        expect(run('two')).not.toEqual(a);
+        }
       });
 
-      test('a light that is served stays green until the car is through, however slow it is', () => {
+      test('a light stays green until the car is through, however slow it is', () => {
         const network = createCityNetwork(createCityPlan('one', styleId));
-        let held = 0;
         for (const [n, light] of EVERY.entries()) {
           const at = n * 1000 + n * 1.7;
-          if (arrive(network, light, at, 10) !== 'green') continue;
-          const after = range(1, 20).map(k => {
+          expect(arrive(network, light, at, 10), light.id).toBe('green');
+          for (const k of range(1, 20)) {
             const time = at + 10 + k;
             network.requestGreen(light.id, 1, time);
-            return network.lightState(light.id, time);
-          });
-          if (after.every(s => s === 'green')) held++;
+            expect(network.lightState(light.id, time), `${light.id}, ${k}s later`).toBe('green');
+          }
         }
-        expect(held / EVERY.length).toBeGreaterThan(0.7);
       });
 
       test('every light at the junction keeps to legal changes before, during and after', () => {
@@ -365,40 +365,27 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
         const network = createCityNetwork(createCityPlan('one', styleId));
         for (const { i, j, id } of EVERY.slice(0, 24)) {
           const ids = lights(i, j), wait = new Map(ids.map(x => [x, 0]));
-          for (let t = 0; t < 400; t += 0.25) {
+          for (let t = 0; t < 1200; t += 0.25) {
             network.requestGreen(id, 0, t);
             for (const x of ids) {
               const state = network.lightState(x, t);
               wait.set(x, state === 'green' ? 0 : wait.get(x) + 0.25);
-              expect(wait.get(x)).toBeLessThan(140);
+              expect(wait.get(x)).toBeLessThan(420); // five minutes, for a person who has stopped there
             }
           }
         }
       });
 
-      // Lights the seed serves, found by asking once at a time when the usual cycle shows red.
-      function servedLights(seed) {
-        const plain = createCityNetwork(createCityPlan(seed, styleId));
-        return EVERY.filter(({ id }) => {
-          const at = 1000 + range(0, 47).find(t => plain.lightState(id, 1000 + t + 10) === 'red');
-          const network = createCityNetwork(createCityPlan(seed, styleId));
-          network.requestGreen(id, 10, at);
-          return network.lightState(id, at + 10) === 'green';
-        });
-      }
-
       test('asking once is enough, from near or far', () => {
         const network = createCityNetwork(createCityPlan('one', styleId)), rng = makeRng('once');
         const plain = createCityNetwork(createCityPlan('one', styleId));
-        const served = servedLights('one');
-        expect(served.length / EVERY.length).toBeGreaterThan(0.72);
-        for (const [n, { id }] of served.entries()) {
+        for (const [n, { id }] of EVERY.entries()) {
           const at = n * 1000 + rng() * 48, eta = 9 + rng() * 40;
           network.requestGreen(id, eta, at);
           // From a second before the car is due to a little after.
           for (const d of [-1, 0, 1, 2]) expect(network.lightState(id, at + eta + d)).toBe('green');
           // Nobody else is held up for a car that is still far off.
-          for (let t = at; t < at + eta - 13; t++) expect(network.lightState(id, t)).toBe(plain.lightState(id, t));
+          for (let t = at; t < at + eta - NOTICE; t++) expect(network.lightState(id, t)).toBe(plain.lightState(id, t));
         }
       });
 
@@ -415,7 +402,7 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
         for (const bad of [NaN, undefined, Infinity, -Infinity]) {
           const network = createCityNetwork(createCityPlan('one', styleId));
           const fresh = createCityNetwork(createCityPlan('one', styleId));
-          const { id } = servedLights('one')[0];
+          const { id } = EVERY[0];
           const at = range(5, 60).find(t => fresh.lightState(id, t + 10) === 'red');
           network.requestGreen(id, 10, bad);
           for (let t = 0; t < 48; t += 1) expect(network.lightState(id, t)).toBe(fresh.lightState(id, t));
@@ -426,7 +413,7 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
 
       test('reading another time, past or future, never disturbs the present', () => {
         const network = createCityNetwork(createCityPlan('one', styleId)), rng = makeRng('scan');
-        for (const [n, { i, j, id }] of servedLights('one').entries()) {
+        for (const [n, { i, j, id }] of EVERY.entries()) {
           const at = n * 1000 + rng() * 48, ids = lights(i, j), watch = legalWatcher(network, ids);
           let atArrival;
           for (let k = -200; k < 1600; k++) {
@@ -455,6 +442,21 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
         }
       });
 
+      test('a green that its car has left is cut short for the next one, but by the rules', () => {
+        const network = createCityNetwork(createCityPlan('one', styleId));
+        for (const [n, { i, j, id }] of EVERY.entries()) {
+          const at = n * 1000 + n * 1.7, ids = lights(i, j), watch = legalWatcher(network, ids), next = ids.find(x => x.at(-1) !== id.at(-1)); // the street across
+          let green = null;
+          for (let k = 0; k < 20 * 90; k++) {
+            const time = at + k / 20, gone = k >= 20 * 60;
+            if (k % 10 === 0) network.requestGreen(gone ? next : id, gone ? 5 : 1, time);
+            watch(time);
+            if (gone && green === null && network.lightState(next, time) === 'green') green = time - at - 60;
+          }
+          expect(green, `${id}, then ${next}`).toBeLessThan(12);
+        }
+      });
+
       test('several approaches asking at one junction', () => {
         const rng = makeRng('several');
         for (const [n, [i, j]] of JUNCTIONS.entries()) {
@@ -479,7 +481,7 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
 
       test('a crowd of requests elsewhere never drops a hold that is still on', () => {
         const network = createCityNetwork(createCityPlan('one', styleId));
-        for (const [n, { i, j, id }] of servedLights('one').filter((_, m) => m % 10 === 0).entries()) {
+        for (const [n, { i, j, id }] of EVERY.filter((_, m) => m % 10 === 0).entries()) {
           const at = 1000 * n + 5 * n, ids = lights(i, j), watch = legalWatcher(network, ids);
           let atArrival;
           for (let k = 0; k <= 1200; k++) {
@@ -504,7 +506,7 @@ describe.each([['hongkong', 'left', 'right'], ['newyork', 'right', 'left'], ['ch
           for (let t = 0; t < 48; t += 1) expect(network.lightState(id, t)).toBe(plain.lightState(id, t));
         }
         // A junction asked twice, and as many as it can remember, all left behind by the restart.
-        const { id } = servedLights('one')[0], full = createCityNetwork(createCityPlan('one', styleId));
+        const { id } = EVERY[0], full = createCityNetwork(createCityPlan('one', styleId));
         full.requestGreen(id, 5, 500);
         full.requestGreen(id, 5, 600);
         for (let m = 0; m < 200; m++) full.requestGreen(`light/${50 + m}/0/+z`, 12, 600);

@@ -11,15 +11,16 @@ import { arrowFor, streetsOf } from '../src/render/city/streets.js';
 import { shopsOf } from '../src/render/city/shopNames.js';
 
 const look = lookOf('hongkong');
+const LOOKS = ['hongkong', 'tokyo'];
 const HEADROOM = 5.4; // metres kept free over every lane
 
 // The same look on a city that keeps right, so that nothing leans on Hong Kong's side.
-const cities = [['hongkong', 1], ['hongkong', 77], ['newyork', 5]];
+const cities = [['hongkong', 1, 'hongkong'], ['hongkong', 77, 'hongkong'], ['newyork', 5, 'hongkong'], ['tokyo', 1, 'tokyo'], ['tokyo', 77, 'tokyo'], ['tokyo', 4, 'tokyo']];
 const spots = [];
 for (let i = -3; i < 5; i++) for (let j = -3; j < 5; j++) spots.push([i, j]);
 const pieces = new Map();
-function piecesOf(style, seed) {
-  const key = `${style}/${seed}`;
+function piecesOf(style, seed, name) {
+  const key = `${style}/${seed}`, look = lookOf(name);
   if (!pieces.has(key)) {
     const plan = createCityPlan(seed, style);
     pieces.set(key, { plan, all: spots.map(([i, j]) => ({ i, j, content: wholePiece(plan, i, j, look) })) });
@@ -32,6 +33,12 @@ function reachOf({ x, y, z, sx, sy, sz, yaw, pitch = 0 }) {
   const c = Math.cos(yaw), s = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const along = [Math.abs(c) * sx + Math.abs(s * sp) * sy + Math.abs(s * cp) * sz, Math.abs(cp) * sy + Math.abs(sp) * sz, Math.abs(s) * sx + Math.abs(c * sp) * sy + Math.abs(c * cp) * sz];
   return { x0: x - along[0] / 2, x1: x + along[0] / 2, y0: y - along[1] / 2, y1: y + along[1] / 2, z0: z - along[2] / 2, z1: z + along[2] / 2 };
+}
+// How far a point on the ground is from a box as it stands, turned: what's set across a
+// corner reaches much less far than the square round it.
+function gapTo(thing, x, z) {
+  const { x0, x1, z0, z1 } = reachOf({ ...thing, yaw: 0 }), c = Math.cos(thing.yaw), s = Math.sin(thing.yaw), dx = x - thing.x, dz = z - thing.z;
+  return Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - (x1 - x0) / 2), Math.max(0, Math.abs(s * dx + c * dz) - (z1 - z0) / 2));
 }
 const signBox = s => ({ ...s, sx: s.w, sy: s.h, sz: s.d });
 const carBox = c => ({ ...c, y: 0.8, sx: CARS[c.kind].width, sy: 1.6, sz: CARS[c.kind].length });
@@ -50,8 +57,8 @@ function drivenOn(plan, i, j) {
   return rects;
 }
 
-describe.each(cities)('what stands in %s, seed %i', (style, seed) => {
-  const { plan, all } = piecesOf(style, seed);
+describe.each(cities)('what stands in %s, seed %i, looking like %s', (style, seed, name) => {
+  const { plan, all } = piecesOf(style, seed, name);
   const SLACK = 1e-6;
 
   it('leaves every lane free, with headroom', () => {
@@ -71,11 +78,11 @@ describe.each(cities)('what stands in %s, seed %i', (style, seed) => {
   it('keeps clear of the ways round the corners', () => {
     const network = createCityNetwork(plan), faults = [];
     for (const { i, j, content } of all) {
-      const here = plan.junction(i, j), low = [...content.boxes, ...content.signs.map(signBox), ...content.cars.map(carBox)].map(reachOf).filter(r => r.y0 < HEADROOM);
+      const here = plan.junction(i, j), low = [...content.boxes, ...content.signs.map(signBox), ...content.cars.map(carBox)].filter(thing => reachOf(thing).y0 < HEADROOM);
       for (const dir of ['+z', '-z', '+x', '-x']) {
         for (const next of network.segment(`lane/${i}/${j}/${dir}/0`).next) for (const p of network.segment(next).points) {
           const x = p.x - here.x, z = p.z - here.z, half = WIDTH / 2 + 0.25;
-          if (low.some(r => r.x1 > x - half && r.x0 < x + half && r.z1 > z - half && r.z0 < z + half)) faults.push({ i, j, next, x, z });
+          if (low.some(thing => gapTo(thing, x, z) < half)) faults.push({ i, j, next, x, z });
         }
       }
     }
@@ -137,19 +144,20 @@ describe.each(cities)('what stands in %s, seed %i', (style, seed) => {
 });
 
 describe('the city as a whole', () => {
-  it('is the same every time, whatever was built before', () => {
-    const plan = createCityPlan(9, 'hongkong');
+  it.each(LOOKS)('is the same every time in %s, whatever was built before', name => {
+    const plan = createCityPlan(9, name), look = lookOf(name);
     wholePiece(plan, 3, 3, look);
-    const again = JSON.stringify(wholePiece(createCityPlan(9, 'hongkong'), -2, 5, look));
+    const again = JSON.stringify(wholePiece(createCityPlan(9, name), -2, 5, look));
     expect(JSON.stringify(wholePiece(plan, -2, 5, look)) === again).toBe(true);
   });
 
-  it('does not repeat itself within several minutes of driving', () => {
-    // 60 pieces in a row are over 7km. A stretch is three buildings side by side.
-    const plan = createCityPlan(4, 'hongkong'), seen = new Map(), signs = new Map();
+  it.each(LOOKS)('does not repeat itself within several minutes of driving in %s', name => {
+    // 60 pieces in a row are over 7km. A stretch is three buildings side by side
+    // (the arches under a railway are meant to be alike).
+    const plan = createCityPlan(4, name), look = lookOf(name), seen = new Map(), signs = new Map();
     let stretches = 0, again = 0;
     for (let j = 0; j < 60; j++) {
-      const { sites, signs: hung } = wholePiece(plan, 0, j, look), names = sites.map(s => [s.type, s.face, s.tint, s.floors, Math.round(s.to - s.from)].join());
+      const { sites, signs: hung } = wholePiece(plan, 0, j, look), names = sites.filter(s => !s.arch).map(s => [s.type, s.face, s.tint, s.floors, Math.round(s.to - s.from)].join());
       for (let n = 2; n < names.length; n++) {
         const stretch = names.slice(n - 2, n + 1).join('|');
         stretches++;
@@ -157,8 +165,8 @@ describe('the city as a whole', () => {
         seen.set(stretch, j);
       }
       for (const s of hung.filter(s => s.over && s.board !== 'noRight')) {
-        const name = [s.board, ...s.colours, Math.round(s.w * 2)].join();
-        signs.set(name, (signs.get(name) ?? 0) + 1);
+        const sign = [s.board, ...s.colours, Math.round(s.w * 2)].join();
+        signs.set(sign, (signs.get(sign) ?? 0) + 1);
       }
     }
     expect(stretches).toBeGreaterThan(1000);
@@ -200,8 +208,8 @@ describe('the city as a whole', () => {
     for (const { width } of Object.values(CARS)) expect(width).toBeLessThanOrEqual(2);
   });
 
-  it('gives the meaning of every sign that is not in English', () => {
-    const { boards, shops, streets, directions, station } = look.signs;
+  it.each(LOOKS)('gives the meaning of every sign that is not in English, in %s', name => {
+    const look = lookOf(name), { boards, shops, streets, directions, station } = look.signs;
     for (const { text, means, sub, subMeans } of boards) {
       if (/[^\x20-\x7e]/.test(text)) expect(means).not.toBe('');
       if (sub && /[^\x20-\x7e]/.test(sub)) expect(subMeans).toBeTruthy();
@@ -212,8 +220,8 @@ describe('the city as a whole', () => {
 });
 
 describe('pictures of fronts and shops', () => {
-  it('are there for all that the look builds', () => {
-    const plan = createCityPlan(1, 'hongkong'), look = lookOf('hongkong'), shops = shopsOf(look);
+  it.each(LOOKS)('are there for all that the look of %s builds', name => {
+    const plan = createCityPlan(1, name), look = lookOf(name), shops = shopsOf(look);
     expect(shops.length).toBeLessThanOrEqual(16);
     for (const [i, j] of [[0, 0], [2, -3], [-4, 2], [-5, -6]]) {
       const { walls, shops: fronts } = wholePiece(plan, i, j, look);

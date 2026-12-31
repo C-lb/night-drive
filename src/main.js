@@ -8,7 +8,7 @@ import { createAudio } from './audio.js';
 import { createCityPlan } from './drive/cityPlan.js';
 import { displayOf } from './game/displayState.js';
 import { createSession } from './game/session.js';
-import { CITIES, loadSettings, saveSettings } from './game/settings.js';
+import { addressFor, choicesFor, CITIES, saveSettings } from './game/settings.js';
 import { createInput } from './input.js';
 import { createPanel } from './panel.js';
 import { paintCity } from './render/city/city.js';
@@ -62,7 +62,7 @@ async function start() {
   renderer.onDeviceLost = info => { console.error('The graphics device was lost.', info); stopped(); };
 
   const storage = () => localStorage;
-  let choices = loadSettings(storage);
+  let choices = choicesFor(storage, location.href);
   const city = CITIES.find(c => c.value === choices.city), seed = params.get('seed') ?? '1', look = lookOf(city.value), plan = createCityPlan(seed, city.value);
   const asked = params.get('quality'), qualityOf = wanted => (asked in PRESETS ? asked : wanted);
   const pictures = await finish(paintCity(look), share => panel.say(`Painting signs and shop fronts, ${percent(share)}`));
@@ -76,7 +76,7 @@ async function start() {
   // ---- What is going on ----
   const input = createInput(window), music = createMusic(), flight = createFlight(session.network, plan);
   const display = createDisplay(interfaceRoot, { onFsd: toggleFsd, onPause: () => go('paused') });
-  const startScreen = createStartScreen(interfaceRoot, { choices, onStart: begin }), pauseScreen = createPauseScreen(interfaceRoot, { onResume: () => go('driving'), onLeave: () => go('start') });
+  const startScreen = createStartScreen(interfaceRoot, { choices, onStart: begin, onCity: visit }), pauseScreen = createPauseScreen(interfaceRoot, { onResume: () => go('driving'), onLeave: () => go('start') });
   createMusicCard(display.cards, music);
   let flying = params.has('fly'), spot = null, override = null, timeScale = 1, busy = false, last = null, still = 0;
 
@@ -101,6 +101,11 @@ async function start() {
   }
   function settleSound() { audio.setPlaying(mode === 'driving' && !document.hidden); }
 
+  // Another city has other streets, signs and lights, so the page starts again with it.
+  function visit(answers) {
+    saveSettings(storage, answers);
+    location.replace(addressFor(location.href, answers.city));
+  }
   function begin(answers) {
     choices = answers;
     saveSettings(storage, choices);

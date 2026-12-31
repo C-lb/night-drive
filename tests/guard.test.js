@@ -4,7 +4,7 @@ import { createCityPlan } from '../src/drive/cityPlan.js';
 import { makeRng } from '../src/drive/rng.js';
 import { boxAt, isClear, solidOf } from '../src/game/hits.js';
 import { createSession } from '../src/game/session.js';
-import { wholePiece } from '../src/render/city/block.js';
+import { keptOf, wholePiece } from '../src/render/city/block.js';
 import { lookOf } from '../src/render/city/looks/index.js';
 import { createSolids } from '../src/render/solids.js';
 
@@ -21,7 +21,7 @@ function realSolids() {
       shown.clear();
       for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) {
         const key = `${a},${b}`;
-        if (!pieces.has(key)) { const { posts, cars } = wholePiece(plan, a, b, look); pieces.set(key, { made: { ...plan.junction(a, b), posts, cars } }); }
+        if (!pieces.has(key)) pieces.set(key, { made: { ...plan.junction(a, b), ...keptOf(wholePiece(plan, a, b, look)) } });
         shown.set(key, pieces.get(key));
       }
     }

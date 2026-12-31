@@ -23,6 +23,10 @@ export const hongkong = {
     boxJunction: 0.5,                // share of junctions with a yellow hatched box
     roadWords: true,                 // LOOK RIGHT and LOOK LEFT for people crossing
     slow: 0.25,
+    paint: {
+      lookRight: (ink, text) => text('望右→', 'LOOK RIGHT'), lookLeft: (ink, text) => text('←望左', 'LOOK LEFT'),
+      slow: (ink, text) => text('慢', 'SLOW'),
+    },
     medianFence: true,
     railings: 0.55,                  // share of kerb sides with a fence near the junction
     lamps: { spacing: 27, height: 8.6, reach: 2.4, colour: 0xffd6a8, power: 46, junction: { reach: 5, share: 0.8 } },
@@ -32,9 +36,20 @@ export const hongkong = {
 
   // Any colour in `paints`, except for the kinds that all look alike
   vehicles: {
+    plate: 'hongkong',
     paints: [0xe8e8e4, 0xb8bcc0, 0x25282c, 0x54585c, 0x7a1c1a, 0x1c3050, 0x8a8f94, 0xf2f2ee, 0x30463c],
-    taxi: { paint: 0xb0121a, roof: [0xd9d6cc] },
-    minibus: { paint: 0xe8dca8, roof: [0x0f7446, 0x0f7446, 0xb01c1c] },
+    // Nobody runs these firms, and no fleet of taxis there has this colour: they are red, green,
+    // blue, orange, yellow, pink and black. name counts from 1 in `names`,
+    // which keep to the rules at the top of hongkongSigns.js.
+    coats: {
+      taxi: [{ paint: 0x4b2a63, roof: 0xcfc8b8, name: 1 }],
+      minibus: [{ paint: 0xd9dee0, roof: 0x234a80 }, { paint: 0xd9dee0, roof: 0x5f2a52 }],
+      van: [{ paint: 0xe8e8e4, name: 2 }, { paint: 0xb8bcc0 }, { paint: 0xe8e8e4 }, { paint: 0x36564c, name: 3 }, { paint: 0x8a8f94 }],
+    },
+    signs: [{ text: 'TAXI', small: '鈕扣的士', back: 0xfff0cf, ink: 0x3a2050 }, { text: '深夜灣', small: 'MIDNIGHT BAY', back: 0x10182a, ink: 0xffc861 }],
+    names: [
+      { text: '鈕扣的士', small: 'BUTTON TAXI', ink: 0xe4dcc8, drawing: 'button' }, { text: '襪子速遞', small: 'SOCK EXPRESS', ink: 0x8c2f26, drawing: 'sock' }, { text: '茶壺搬運', small: 'TEAPOT MOVERS', ink: 0xe6e2d8, drawing: 'teapot' },
+    ],
   },
 
   shopTints: PLASTER, // the pillars between shop fronts
@@ -130,7 +145,9 @@ export const hongkong = {
       [0xfff6e0, 0xc4120c, 0xc4120c, 0xff6a50], [0xfff6e0, 0x0c2f9c, 0xc4120c, 0x6a8cff], [0xd8160c, 0xffe9a8, 0xffe9a8], [0xffc21c, 0xb4100c, 0x101010],
       [0x0a7a3c, 0xfff6e0, 0xffe066], [0xf4fbff, 0x0a7a3c, 0x0a7a3c, 0x58f0a0], [0x1238a8, 0xffffff, 0xffe066], [0xffffff, 0x151515, 0xd8160c, 0xff7a70], [0xe8f6ff, 0xb4128a, 0x1238a8, 0xff64d0],
     ],
-    tubePower: 5.5, boxPower: 1.7,
+    // What the signs are doing (signLife.js)
+    life: { out: 0.17, partly: 0.17, failing: 0.09, levels: [[3.5, 0.12, 0.4], [4.5, 0.6, 1.3], [1.2, 1.3, 1.9]], strong: { every: 26, least: 2.5, most: 3.8 } },
+    tubePower: 9.5, boxPower: 4, pale: { tubes: 0.08, boxes: 0.25 },
   },
 
   windows: { // light behind the glass, and how often
@@ -141,8 +158,8 @@ export const hongkong = {
 
   // The air. `glow` is the light of the town on it, low down and overhead.
   sky: {
-    low: 0x4a3f52, high: 0x0b1222, cloud: 0x34303f, haze: 0.0031, street: 0.38, vivid: 0.55, aloft: 1.1,
+    low: 0x4c4348, high: 0x1d1c24, cloud: 0x443f45, haze: 0.0036, street: 0.23, vivid: 0.45, aloft: 1.1,
     skyline: 0.16, hills: { height: 0.13, colour: 0x0a0e15, lights: 0.4 },
-    ambient: { up: 0x2f3b57, down: 0x211d20 },
+    ambient: { up: 0x43547c, down: 0x2f292e },
   },
 };

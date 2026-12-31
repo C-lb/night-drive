@@ -2,7 +2,7 @@
 // no stretch of street twice within 10 minutes, and a few have five or more.
 import { describe, expect, test } from 'vitest';
 import { drive } from './driving.js';
-import { LONGEST_GAP, SAME_WAY } from './goodDrive.js';
+import { GAPS, SAME_WAY } from './goodDrive.js';
 
 const SEEDS = Array.from({ length: 12 }, (_, n) => 31 + n);
 // Percent of stretches seen again within 10 minutes. New York and Chongqing have
@@ -15,9 +15,10 @@ describe('the way it goes', () => {
     expect(sum('stretches')).toBeGreaterThan(1100);
     expect(100 * sum('repeats') / sum('stretches')).toBeLessThan(most);
     expect(Math.max(...drives.map(seen => seen.sameWay))).toBeLessThanOrEqual(SAME_WAY[style] ?? 5);
-    // A minute between turns, give or take: longer is rare, and has a limit.
+    // One to two minutes between turns, and mostly under a minute and a half.
     const gaps = drives.flatMap(seen => seen.turns.map(turn => turn.sinceLast)).filter(gap => gap !== null);
-    expect(gaps.filter(gap => gap > 60).length / gaps.length).toBeLessThan(0.02);
-    expect(Math.max(...gaps)).toBeLessThan(LONGEST_GAP.empty);
+    expect(gaps.filter(gap => gap > 100).length / gaps.length).toBeLessThan(0.05);
+    expect(Math.min(...gaps)).toBeGreaterThan(GAPS.shortest);
+    expect(Math.max(...gaps)).toBeLessThan(GAPS.longest);
   }, 60000);
 });

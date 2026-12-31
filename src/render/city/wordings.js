@@ -4,7 +4,7 @@
 // Each street has its own order of the boards. One half goes to one side of it, the other
 // half to the other. Along a side they take turns, a stretch of a few metres each, and
 // come round again only after CYCLE metres. Where several boards say the same, in their main
-// line or in a second line in Chinese, each street uses one of them.
+// line or in a second line that isn't in Latin letters, each street uses one of them.
 //
 // A cut corner is seen from two streets, so its words are chosen first: the junctions take
 // turns in a pattern where none shares any with the next two along either street. The
@@ -16,7 +16,7 @@ import { diceFor } from './dice.js';
 
 const CYCLE = 170;
 const APART = 125; // metres before the same words come again
-const SLACK = { shop: 0.5, corner: 7 }, MOVED = 5; // how far a sign may end up from where it is taken to be
+const SLACK = { shop: 0.5, tenant: 0.5, corner: 7 }, MOVED = 5; // how far a sign may end up from where it is taken to be
 const TURNS = 5;   // junction (i, j) has turn i + 2j, which differs from all of the next two
 const CORNERS = 4;
 
@@ -25,8 +25,8 @@ function shuffled(list, rng) {
   for (let n = out.length - 1; n > 0; n--) { const k = Math.floor(rng() * (n + 1)); [out[n], out[k]] = [out[k], out[n]]; }
   return out;
 }
-const chinese = /\p{Script=Han}/u;
-export const saysOf = ({ text, sub }) => (sub && chinese.test(sub) ? [text, sub] : [text]);
+const eastern = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+export const saysOf = ({ text, sub }) => (sub && eastern.test(sub) ? [text, sub] : [text]);
 
 // Lists of boards that share words, each with those it shares them with
 function alike(decks) {
@@ -103,8 +103,9 @@ export function createWordings(plan, i, j, decks) {
         const middle = (slot + 0.5) * each;
         if (Math.abs(middle - along) > reach) break;
         if (middle < from || middle >= to) continue; // the piece past the junction takes those
-        if (used.has(side + board) || cornersBy(side).some(c => c.says.some(w => says.includes(w)) && Math.abs(c.along - along) < APART + SLACK.corner)) continue;
-        used.add(side + board);
+        const key = `${name}/${side}/${board}`;
+        if (used.has(key) || cornersBy(side).some(c => c.says.some(w => says.includes(w)) && Math.abs(c.along - along) < APART + SLACK.corner)) continue;
+        used.add(key);
         return board;
       }
       return null;
@@ -116,4 +117,28 @@ export function createWordings(plan, i, j, decks) {
       return atCorner(name, streets[x], streets[z], x === '-x', z === '-z')?.n ?? null;
     },
   };
+}
+
+// ---- Drawings ----
+
+// Where the words have run out a drawing hangs instead, and there are few of them. As with
+// words, each street has them in an order of its own, one half for each side, and they take
+// turns along it: that keeps pieces apart that don't know of each other. Within a piece one
+// that hangs already comes again within SAME metres only if there is no better.
+const SAME = 40, ROUND = 50; // metres; a side goes through its half in ROUND
+// `hung` lists {sign, side} for the signs with a drawing, and the `board` of each is set. Those
+// over the road choose first, as they are the ones seen from the car.
+export function dealDrawings(plan, i, j, drawings, hung) {
+  const here = plan.junction(i, j), streets = { '-x': i, '+x': i + 1, '-z': j, '+z': j + 1 }, done = [];
+  for (const { sign, side } of [...hung].sort((p, q) => q.sign.over - p.sign.over)) {
+    const order = shuffled(drawings, diceFor(plan, `drawings/${side[1]}/${streets[side]}`).rng), half = order.length >> 1;
+    const turn = (side[1] === 'x' ? here.z + sign.z : here.x + sign.x) / ROUND * half - 0.5;
+    const costs = order.map((name, k) => {
+      const n = side[0] === '+' ? k : k - half, off = wrap(n - turn, half), near = done.filter(o => o.name === name).map(o => Math.hypot(o.sign.x - sign.x, o.sign.z - sign.z)).filter(far => far < SAME);
+      return Math.min(off, half - off) + (n < 0 || n >= half ? half / 2 : 0) + near.reduce((sum, far) => sum + 4 + (SAME - far) / 10, 0);
+    });
+    const name = order[costs.indexOf(Math.min(...costs))];
+    done.push({ name, sign });
+    sign.board = `drawing/${name}`;
+  }
 }

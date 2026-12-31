@@ -1,16 +1,16 @@
-// The arrows and words painted on the road, white on black, 4 by 2 in the order of
-// WORDS in streets.js. Each is stretched along the road when it is used.
+// The arrows and words painted on the road, white on black, in rows of four in
+// the order of wordsOf in streets.js. Each is stretched along the road when it is used.
 
 import { CanvasTexture, LinearMipmapLinearFilter, NoColorSpace } from 'three/webgpu';
 import { createCanvas } from './paint.js';
-import { WORDS } from './streets.js';
+import { wordsOf } from './streets.js';
 
 const CELL = 256;
 
 export function paintRoadWords(look) {
-  const { canvas, ink } = createCanvas(CELL * 4, CELL * 2);
+  const words = wordsOf(look), rows = Math.ceil(words.length / 4), { canvas, ink } = createCanvas(CELL * 4, CELL * rows);
   ink.fillStyle = '#000';
-  ink.fillRect(0, 0, CELL * 4, CELL * 2);
+  ink.fillRect(0, 0, CELL * 4, CELL * rows);
   Object.assign(ink, { fillStyle: '#fff', strokeStyle: '#fff', textAlign: 'center', textBaseline: 'middle' });
   const han = look.signs.fonts[1], latin = look.signs.latin;
   const stem = () => ink.fillRect(112, 60, 32, 190);
@@ -20,6 +20,7 @@ export function paintRoadWords(look) {
     ink.fillRect(s < 0 ? 62 : 128, 138, 66, 20);
     head([[128 + s * 62, 108], [128 + s * 62, 188], [128 + s * 122, 148]]);
   };
+  // Two lines, for the words that a look brings itself in streets.paint
   const text = (a, b) => {
     const fit = (words, size, font, y, most) => { ink.font = `700 ${size}px ${font}`; ink.save(); ink.translate(128, y); ink.scale(Math.min(1, most / ink.measureText(words).width), 1); ink.fillText(words, 0, 0); ink.restore(); };
     fit(a, 150, han, 82, 236);
@@ -28,13 +29,14 @@ export function paintRoadWords(look) {
   const draw = {
     ahead() { stem(); up(); }, left() { ink.fillRect(112, 138, 32, 112); side(-1); }, right() { ink.fillRect(112, 138, 32, 112); side(1); },
     aheadLeft() { stem(); up(); side(-1); }, aheadRight() { stem(); up(); side(1); },
-    lookRight() { text('望右→', 'LOOK RIGHT'); }, lookLeft() { text('←望左', 'LOOK LEFT'); }, slow() { text('慢', 'SLOW'); },
   };
-  WORDS.forEach((word, n) => {
+  const number = n => { ink.font = `700 250px ${latin}`; ink.save(); ink.translate(128, 138); ink.scale(Math.min(0.92, 236 / ink.measureText(n).width), 1); ink.fillText(n, 0, 0); ink.restore(); };
+  words.forEach((word, n) => {
     ink.save();
     ink.translate((n % 4) * CELL, Math.floor(n / 4) * CELL);
     ink.beginPath(); ink.rect(0, 0, CELL, CELL); ink.clip();
-    draw[word]();
+    const own = look.streets.paint?.[word];
+    if (own === 'number') number(word); else (own ? () => own(ink, text) : draw[word])?.();
     ink.restore();
   });
   const texture = new CanvasTexture(canvas);

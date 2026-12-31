@@ -4,11 +4,13 @@
 //   onEvent(name)     'fsd', 'hand', 'hit' and 'moved', which is being put somewhere else.
 //                     Its value is true if that was not asked for
 //
-// A person takes over by steering or braking, or with setFsd(false).
+// A person takes over by steering or braking, or with setFsd(false). The lights turn green for
+// them too, so that FSD needn't wait at one when it gets the car back.
 
 import { createCar, LENGTH } from '../drive/car.js';
 import { createCityNetwork } from '../drive/cityNetwork.js';
 import { spaceBetween } from '../drive/lookout.js';
+import { ASK_EVERY, askByHand, SLOW } from '../drive/greenWave.js';
 import { createPlanner } from '../drive/planner.js';
 import { createTraffic } from '../drive/traffic.js';
 import { createGuard } from './guard.js';
@@ -38,6 +40,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
   let sinceHit = Infinity, controls = NONE, against = null; // against: where and when FSD ran into something
   const guard = createGuard(car, solidsNear), before = new Map(); // before: how the other cars were
   let settled = 0;                              // seconds in its lane, more or less
+  let sinceAsked = Infinity;                    // seconds since a person's lights were asked for
   const counts = { guarded: 0, fsdHits: 0, handHits: 0, stuck: 0, puts: 0, metres: 0, turns: 0 };
 
   const cars = () => traffic?.cars ?? [];
@@ -131,6 +134,18 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
     return { throttle: input.throttle, brake: input.brake, steer: input.steer, indicator };
   }
 
+  // FSD asks for its own. A slow car may be about to turn round, and a light takes seconds to
+  // change, so then the one behind is asked for too.
+  function askForGreen(dt) {
+    if ((sinceAsked += dt) < ASK_EVERY) return;
+    sinceAsked = 0;
+    for (const heading of state.speed < SLOW ? [state.heading, state.heading + Math.PI] : [state.heading]) {
+      const spot = network.nearest(state.x, state.z, heading), seg = network.segment(spot.id), left = seg.length - spot.s;
+      const lane = seg.kind === 'lane' ? seg : network.segment(seg.next[0]), metres = lane === seg ? left : left + lane.length;
+      askByHand(network, lane, metres, state.speed, time);
+    }
+  }
+
   const isNear = (c, far) => Math.abs(c.x - state.x) < far && Math.abs(c.z - state.z) < far;
 
   function lookForHits(dt) {
@@ -174,7 +189,7 @@ export function createSession({ plan, seed, solidsNear = () => [], onEvent = () 
       controls = guard.check(controls, dt, cars(), before);
       if (guard.braking && !braked) counts.guarded++;
       reversing = controls.reverse;
-    } else controls = byHand(input);
+    } else { controls = byHand(input); askForGreen(dt); }
     Object.assign(old, state);
     car.step(controls, dt);
     lookForHits(dt);
